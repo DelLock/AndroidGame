@@ -10,6 +10,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.zIndex
 import com.example.androidgame.ui.navigation.DroneNavigation
 import com.example.androidgame.ui.testmode.TestModeOverlay
 import com.example.androidgame.ui.theme.AndroidGameTheme
@@ -29,7 +33,13 @@ class MainActivity : ComponentActivity() {
                     Box(modifier = Modifier.fillMaxSize()) {
                         DroneNavigation()
                         // В обычной сборке (live) панель пуста, в тестовой (mock) — выбор сценария сервера.
-                        TestModeOverlay(modifier = Modifier.align(Alignment.BottomStart))
+                        TestModeOverlay(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .statusBarsPadding()
+                                .padding(top = 4.dp, end = 8.dp)
+                                .zIndex(99f)
+                        )
                     }
                 }
             }
