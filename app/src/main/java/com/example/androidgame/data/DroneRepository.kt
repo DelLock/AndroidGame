@@ -1,19 +1,26 @@
 package com.example.androidgame.data
 
-import android.content.Context
-import android.content.SharedPreferences
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.room3.withWriteTransaction
 import com.example.androidgame.data.api.OpenMeteoApi
 import com.example.androidgame.data.api.dto.CurrentWeatherDto
 import com.example.androidgame.data.api.dto.toDomain
+import com.example.androidgame.data.legacy.LegacyPrefsImporter
+import com.example.androidgame.data.legacy.START_CREDITS
+import com.example.androidgame.data.local.DroneDatabase
+import com.example.androidgame.data.local.PlayerEntity
+import com.example.androidgame.data.local.toCached
+import com.example.androidgame.data.local.toDomain
+import com.example.androidgame.data.local.toEntity
 import com.example.androidgame.domain.model.ALL_BASES
 import com.example.androidgame.domain.model.Drone
 import com.example.androidgame.domain.model.DroneBase
 import com.example.androidgame.domain.model.DroneGameEngine
+import com.example.androidgame.domain.model.DroneListQuery
 import com.example.androidgame.domain.model.DroneTelemetry
 import com.example.androidgame.domain.model.NORMAL_COLLECT_COST
 import com.example.androidgame.domain.model.WINDY_COLLECT_COST
@@ -26,31 +33,56 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 import retrofit2.HttpException
 import java.io.IOException
-import kotlin.coroutines.CoroutineContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlin.time.Duration.Companion.seconds
 
-class DroneRepository(
-    private val openMeteoApi: OpenMeteoApi,
-    context: Context? = null,
-    mainContext: CoroutineContext = Dispatchers.Main.immediate,
-) {
-    private val scope = CoroutineScope(mainContext + SupervisorJob())
-    private val json = Json { ignoreUnknownKeys = true }
-    private val prefs: SharedPreferences? = context?.getSharedPreferences("drone_hub_storage", Context.MODE_PRIVATE)
+private const val TAG = "DroneRepository"
 
-    var credits by mutableIntStateOf(prefs?.getInt("saved_credits", 300) ?: 300)
+/**
+ * Единый источник данных приложения.
+ *
+ * - Источник правды — база Room: дроны, кредиты и кэш погоды. Каждое действие игрока
+ *   выполняется одной транзакцией (`write`): изменения нескольких таблиц применяются целиком
+ *   или не применяются вообще.
+ * - Состояние для экранов (`drones`, `visibleDrones`, `credits`) — копия данных из базы
+ *   в Compose-состоянии. Она обновляется после каждой записи и после каждого тика миссий
+ *   (так же, как в лекции про Room; Flow в курсе будет позже).
+ * - Все зависимости приходят через конструктор (Hilt): репозиторий сам ничего не создаёт.
+ *   Один экземпляр на приложение (`@Singleton`), потому что в нём общее состояние экранов.
+ */
+@Singleton
+class DroneRepository @Inject constructor(
+    private val openMeteoApi: OpenMeteoApi,
+    private val db: DroneDatabase,
+    private val legacyImporter: LegacyPrefsImporter,
+    private val scope: CoroutineScope,
+) {
+    private val droneDao = db.droneDao()
+    private val playerDao = db.playerDao()
+    private val weatherDao = db.weatherCacheDao()
+
+    /** Все дроны (для карточки и проверок). Не зависит от фильтра списка. */
+    var drones: List<Drone> by mutableStateOf(emptyList())
         private set
 
-    var drones: List<Drone> by mutableStateOf(loadSavedDrones())
+    /** Результат SQL-запроса списка: поиск, фильтры и сортировку выполнила база. */
+    var visibleDrones: List<Drone> by mutableStateOf(emptyList())
+        private set
+
+    var credits by mutableIntStateOf(0)
+        private set
+
+    /** false, пока данные первый раз не прочитаны из базы. */
+    var isLoaded by mutableStateOf(false)
         private set
 
     var lastDeletedDrone: Drone? by mutableStateOf(null)
@@ -61,6 +93,9 @@ class DroneRepository(
 
     var missionMessage: String? by mutableStateOf(null)
         private set
+
+    private var listQuery = DroneListQuery()
+    private var refreshTicket = 0
 
     private var missionNoticeTimerSeconds = 0
 
@@ -88,6 +123,7 @@ class DroneRepository(
         var waiters = 0
     }
 
+    // Рабочая копия кэша погоды в памяти; каждая запись дублируется в таблицу weather_cache.
     private val cityWeatherCache = mutableMapOf<String, CachedWeather>()
     private val inFlight = mutableMapOf<String, WeatherRequest>()
 
@@ -96,78 +132,135 @@ class DroneRepository(
 
     private var undoJob: Job? = null
     private var missionNoticeJob: Job? = null
-    private var nextId = (drones.maxOfOrNull { it.id } ?: 0) + 1
+
+    private sealed interface MissionEvent {
+        data class Completed(val droneName: String, val reward: Int, val cargoGain: Int) : MissionEvent
+        data class Storm(val droneName: String) : MissionEvent
+    }
 
     init {
-        loadSavedWeatherCache()
-        refreshWeatherForActiveMissions()
         scope.launch {
+            try {
+                seedIfNeeded()
+                loadWeatherCache()
+                refresh()
+                refreshWeatherForActiveMissions()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось прочитать базу данных", e)
+            } finally {
+                isLoaded = true
+            }
             while (isActive) {
                 delay(1.seconds)
-                tickMissions()
+                try {
+                    tickMissions()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Ошибка обновления миссий", e)
+                }
             }
         }
     }
 
     fun drone(id: Int): Drone? = drones.find { it.id == id }
 
-    private fun loadSavedDrones(): List<Drone> {
-        if (prefs == null || !prefs.contains("saved_drones_list")) return startDrones()
-        val savedJson = prefs.getString("saved_drones_list", null) ?: return startDrones()
-        return try {
-            val list = json.decodeFromString<List<Drone>>(savedJson)
-            if (list.isEmpty()) {
-                Log.i("DroneRepository", "Список дронов пуст (все аппараты списаны).")
+    // ---------------------------------------------------------------- список
+
+    /** Меняет поиск, фильтры и сортировку списка: новый SQL-запрос выполняет база. */
+    fun setListQuery(query: DroneListQuery) {
+        if (query == listQuery) return
+        listQuery = query
+        scope.launch { refresh() }
+    }
+
+    // ---------------------------------------------------------------- база данных
+
+    /**
+     * Первый запуск: если в базе ещё нет игрока, создаём данные. Старые данные из
+     * SharedPreferences (прошлая версия приложения) переносим в Room, иначе — стартовый флот.
+     * Если пользователь удалил всех дронов, строка игрока остаётся и стартовый флот не возвращается.
+     */
+    private suspend fun seedIfNeeded() {
+        if (playerDao.credits() != null) return
+        val legacy = withContext(Dispatchers.IO) { legacyImporter.read() }
+        db.withWriteTransaction {
+            if (legacy != null) {
+                playerDao.save(PlayerEntity(credits = legacy.credits))
+                droneDao.saveAll(legacy.drones.map { it.toEntity() })
+                legacy.weather.forEach { (city, cached) -> weatherDao.save(cached.toEntity(city)) }
+            } else {
+                playerDao.save(PlayerEntity(credits = START_CREDITS))
+                droneDao.saveAll(startDrones().map { it.toEntity() })
             }
-            list
-        } catch (e: Exception) {
-            Log.e("DroneRepository", "Ошибка загрузки сохраненных дронов", e)
-            startDrones()
+        }
+        if (legacy != null) {
+            withContext(Dispatchers.IO) { legacyImporter.clear() }
         }
     }
 
-    private fun loadSavedWeatherCache() {
-        if (prefs == null || !prefs.contains("saved_weather_cache")) return
-        val savedJson = prefs.getString("saved_weather_cache", null) ?: return
+    private suspend fun loadWeatherCache() {
+        weatherDao.all().forEach { cityWeatherCache[it.city] = it.toCached() }
+    }
+
+    /** Перечитывает данные из базы в состояние экранов. Устаревший ответ отбрасывается. */
+    private suspend fun refresh() {
+        val ticket = ++refreshTicket
+        val query = listQuery
+        val all = droneDao.all().map { it.toDomain() }
+        val visible = droneDao.search(
+            query = query.search.trim().lowercase(),
+            status = query.status?.name.orEmpty(),
+            onlyFavorites = query.onlyFavorites,
+            sort = query.sort.name,
+        ).map { it.toDomain() }
+        val money = playerDao.credits()
+        if (ticket != refreshTicket) return
+        drones = all
+        visibleDrones = visible
+        if (money != null) credits = money
+    }
+
+    /**
+     * Действие игрока = одна транзакция. Если внутри произойдёт сбой, откатятся все изменения
+     * всех таблиц. После фиксации обновляем состояние экранов.
+     */
+    private fun write(onCommitted: () -> Unit = {}, action: suspend () -> Unit): Job = scope.launch {
         try {
-            val cacheMap = json.decodeFromString<Map<String, CachedWeather>>(savedJson)
-            cityWeatherCache.putAll(cacheMap)
+            db.withWriteTransaction { action() }
+            onCommitted()
+            refresh()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e("DroneRepository", "Ошибка загрузки кэша погоды", e)
+            Log.e(TAG, "Транзакция откатана, изменения не сохранены", e)
+            refresh()
         }
     }
 
-    private fun persistState() {
-        if (prefs == null) return
-        val encodedDrones = json.encodeToString(drones)
-        val encodedCache = json.encodeToString(cityWeatherCache.toMap())
-        val currentCredits = credits
-        scope.launch(Dispatchers.IO) {
-            try {
-                prefs.edit()
-                    .putString("saved_drones_list", encodedDrones)
-                    .putString("saved_weather_cache", encodedCache)
-                    .putInt("saved_credits", currentCredits)
-                    .apply()
-            } catch (e: Exception) {
-                Log.e("DroneRepository", "Ошибка сохранения состояния", e)
-            }
-        }
+    private fun modify(id: Int, change: (Drone) -> Drone?): Job = write {
+        val current = droneDao.byId(id)?.toDomain() ?: return@write
+        val updated = change(current) ?: return@write
+        droneDao.save(updated.toEntity())
     }
+
+    // ---------------------------------------------------------------- сеть и погода
 
     private fun refreshWeatherForActiveMissions() {
         val activeCities = drones.filter { it.activeMissionRemaining > 0 }.map { it.baseCity }.distinct()
-        if (activeCities.isNotEmpty()) {
-            scope.launch {
-                activeCities.forEach { cityName ->
-                    try {
-                        getOrFetchWeather(cityName, forceNetwork = false)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w("DroneRepository", "Ошибка обновления погоды для активных миссий в городе $cityName", e)
-                    }
-                }
+        activeCities.forEach { prefetchWeather(it) }
+    }
+
+    private fun prefetchWeather(city: String) {
+        scope.launch {
+            try {
+                getOrFetchWeather(city, forceNetwork = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Ошибка подгрузки погоды для города $city", e)
             }
         }
     }
@@ -213,13 +306,23 @@ class DroneRepository(
         }
         serverReachable = true
         val dto = response.currentWeather
-        cityWeatherCache[base.city] = CachedWeather(dto, timestamp = System.currentTimeMillis())
-        persistState()
+        val cached = CachedWeather(dto, timestamp = System.currentTimeMillis())
+        cityWeatherCache[base.city] = cached
+        // Последний успешный ответ переживает перезапуск: на нём держится работа без интернета.
+        scope.launch {
+            try {
+                weatherDao.save(cached.toEntity(base.city))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось сохранить кэш погоды для ${base.city}", e)
+            }
+        }
         return dto
     }
 
     private fun isStormNow(city: String): Boolean =
-        cityWeatherCache[city]?.takeIf { !it.isExpired }?.weather?.toDomain()?.isStormy == true
+        cityWeatherCache[baseFor(city).city]?.takeIf { !it.isExpired }?.weather?.toDomain()?.isStormy == true
 
     private fun buildCachedTelemetry(
         target: Drone,
@@ -235,15 +338,16 @@ class DroneRepository(
             rangeKm = 100 + (target.id * 10),
             sensorType = "LiDAR (из кэша)",
             weather = cached.weather.toDomain(),
-            notes = "$notePrefix Кэш (${base.city}, возраст: ${(System.currentTimeMillis() - cached.timestamp) / 1000}с)$expiredStr.",
+            notes = "$notePrefix Показаны сохранённые данные (${base.city})$expiredStr.",
             isOnlineData = false,
             canRetry = canRetry,
             isExpired = cached.isExpired,
+            fetchedAt = cached.timestamp,
         )
     }
 
     suspend fun fetchTelemetry(id: Int, forceRefresh: Boolean = false): DroneTelemetry {
-        val target = drone(id) ?: throw DroneNotFoundException()
+        val target = droneDao.byId(id)?.toDomain() ?: throw DroneNotFoundException()
         val base = baseFor(target.baseCity)
 
         // Без сети свежий кэш нельзя показывать как «Онлайн».
@@ -262,6 +366,7 @@ class DroneRepository(
                 weather = dto.toDomain(),
                 notes = "Прямой поток метеоданных успешно получен по сети с Open-Meteo API (${base.city}).",
                 isOnlineData = true,
+                fetchedAt = cityWeatherCache[base.city]?.timestamp ?: System.currentTimeMillis(),
             )
         } catch (e: CancellationException) {
             throw e
@@ -292,7 +397,7 @@ class DroneRepository(
                 cause = e,
             )
         } catch (e: SerializationException) {
-            Log.e("DroneRepository", "Ошибка десериализации ответа сервера для дрона $id", e)
+            Log.e(TAG, "Ошибка десериализации ответа сервера для дрона $id", e)
             val cached = cityWeatherCache[base.city]
             if (cached != null) {
                 return buildCachedTelemetry(target, base, cached, "Ошибка формата.", canRetry = false)
@@ -303,7 +408,7 @@ class DroneRepository(
                 cause = e,
             )
         } catch (e: Exception) {
-            Log.e("DroneRepository", "Неожиданная ошибка при получении телеметрии для дрона $id", e)
+            Log.e(TAG, "Неожиданная ошибка при получении телеметрии для дрона $id", e)
             val cached = cityWeatherCache[base.city]
             if (cached != null) {
                 return buildCachedTelemetry(target, base, cached, "Системная ошибка.")
@@ -316,29 +421,51 @@ class DroneRepository(
         }
     }
 
-    fun addDrone(customName: String? = null) {
+    // ---------------------------------------------------------------- действия игрока
+
+    fun addDrone(customName: String? = null): Job = write {
+        val nextId = droneDao.maxId() + 1
         val defaultName = "Дрон X-%02d".format(nextId)
         val droneName = if (customName.isNullOrBlank()) defaultName else customName.trim()
-        val defaultBase = ALL_BASES[(nextId - 1) % ALL_BASES.size].city
         val newDrone = Drone(
             id = nextId,
             name = droneName,
-            baseCity = defaultBase,
+            baseCity = ALL_BASES[(nextId - 1) % ALL_BASES.size].city,
             battery = 100,
             cargo = 0,
             temperature = 20,
         )
-        nextId++
-        drones = drones + newDrone
-        persistState()
+        droneDao.save(newDrone.toEntity())
     }
 
-    fun deleteDrone(id: Int) {
-        val target = drone(id) ?: return
-        lastDeletedDrone = target
-        drones = drones - target
-        persistState()
+    /** Добавляет сразу много дронов с разным зарядом и рангом (для проверки длинного списка). */
+    fun addDrones(count: Int): Job = write {
+        val firstId = droneDao.maxId() + 1
+        val fleet = List(count) { i ->
+            val id = firstId + i
+            Drone(
+                id = id,
+                name = "Дрон X-%02d".format(id),
+                baseCity = ALL_BASES[(id - 1) % ALL_BASES.size].city,
+                rankLevel = 1 + id % 5,
+                battery = 100 - (id * 7) % 90,
+                temperature = if (id % 6 == 0) 85 else 20,
+            )
+        }
+        droneDao.saveAll(fleet.map { it.toEntity() })
+    }
 
+    fun deleteDrone(id: Int): Job {
+        var deleted: Drone? = null
+        return write(onCommitted = { deleted?.let { startUndoWindow(it) } }) {
+            val target = droneDao.byId(id)?.toDomain() ?: return@write
+            droneDao.delete(id)
+            deleted = target
+        }
+    }
+
+    private fun startUndoWindow(target: Drone) {
+        lastDeletedDrone = target
         undoTimerSeconds = 10
         undoJob?.cancel()
         undoJob = scope.launch {
@@ -350,15 +477,16 @@ class DroneRepository(
         }
     }
 
-    fun restoreLastDeletedDrone() {
+    fun restoreLastDeletedDrone(): Job {
         undoJob?.cancel()
         val target = lastDeletedDrone
-        if ((target != null) && (drone(target.id) == null)) {
-            drones = drones + target
-        }
         lastDeletedDrone = null
         undoTimerSeconds = 0
-        persistState()
+        return write {
+            if (target != null && droneDao.byId(target.id) == null) {
+                droneDao.save(target.toEntity())
+            }
+        }
     }
 
     fun clearMissionNotice() {
@@ -381,20 +509,15 @@ class DroneRepository(
             queueCount = count,
             totalReward = totalPendingReward,
         )
-
-        missionNoticeTimerSeconds = 8
-        missionNoticeJob?.cancel()
-        missionNoticeJob = scope.launch {
-            while (missionNoticeTimerSeconds > 0) {
-                delay(1.seconds)
-                missionNoticeTimerSeconds = missionNoticeTimerSeconds - 1
-            }
-            clearMissionNotice()
-        }
+        restartNoticeTimer()
     }
 
     private fun triggerStormNotice(droneName: String) {
         missionMessage = DroneGameEngine.formatStormNotice(droneName)
+        restartNoticeTimer()
+    }
+
+    private fun restartNoticeTimer() {
         missionNoticeTimerSeconds = 8
         missionNoticeJob?.cancel()
         missionNoticeJob = scope.launch {
@@ -406,57 +529,52 @@ class DroneRepository(
         }
     }
 
-    fun renameDrone(id: Int, newName: String) {
-        val current = drone(id) ?: return
-        if (newName.isBlank()) return
-        val updated = current.copy(name = newName.trim())
-        updateDrone(updated)
+    fun renameDrone(id: Int, newName: String): Job = modify(id) { current ->
+        if (newName.isBlank()) null else current.copy(name = newName.trim())
     }
 
-    fun setDroneBase(id: Int, baseCity: String) {
-        val current = drone(id) ?: return
-        val updated = current.copy(baseCity = baseCity)
-        updateDrone(updated)
+    fun setDroneBase(id: Int, baseCity: String): Job = modify(id) { it.copy(baseCity = baseCity) }
+
+    fun toggleFavorite(id: Int): Job = modify(id) { it.copy(isFavorite = !it.isFavorite) }
+
+    fun collectData(id: Int, isWindy: Boolean = false): Job = modify(id) { current ->
+        if (!current.canCollectData) {
+            null
+        } else {
+            val cost = if (isWindy) WINDY_COLLECT_COST else NORMAL_COLLECT_COST
+            current.copy(
+                cargo = (current.cargo + 25).coerceAtMost(current.maxCargo),
+                battery = (current.battery - cost).coerceAtLeast(0),
+                temperature = (current.temperature + current.heatRate).coerceAtMost(100),
+            )
+        }
     }
 
-    fun collectData(id: Int, isWindy: Boolean = false) {
-        val current = drone(id) ?: return
-        if (!current.canCollectData) return
-        val cost = if (isWindy) WINDY_COLLECT_COST else NORMAL_COLLECT_COST
-        val updated = current.copy(
-            cargo = (current.cargo + 25).coerceAtMost(current.maxCargo),
-            battery = (current.battery - cost).coerceAtLeast(0),
-            temperature = (current.temperature + current.heatRate).coerceAtMost(100),
-        )
-        updateDrone(updated)
-    }
-
-    fun transmitData(id: Int) {
-        val current = drone(id) ?: return
-        if (!current.canTransmitData) return
+    /**
+     * Главное «составное» действие: передача данных на базу меняет сразу два объекта —
+     * дрона (память, заряд, нагрев) и кредиты игрока. Оба изменения — в одной транзакции:
+     * если запись прервётся между ними, не сохранится ни одно.
+     */
+    fun transmitData(id: Int): Job = write {
+        val current = droneDao.byId(id)?.toDomain() ?: return@write
+        if (!current.canTransmitData) return@write
         val reward = current.cargo / 2
-        credits += reward
-        val updated = current.copy(
-            cargo = 0,
-            battery = (current.battery - 15).coerceAtLeast(0),
-            temperature = (current.temperature - 20).coerceAtLeast(20),
+        droneDao.save(
+            current.copy(
+                cargo = 0,
+                battery = (current.battery - 15).coerceAtLeast(0),
+                temperature = (current.temperature - 20).coerceAtLeast(20),
+            ).toEntity(),
         )
-        updateDrone(updated)
+        playerDao.addCredits(reward)
     }
 
-    fun hibernate(id: Int) {
-        val current = drone(id) ?: return
-        if (!current.canHibernate) return
-        val updated = current.copy(
-            battery = current.maxBattery,
-            temperature = 20,
-        )
-        updateDrone(updated)
+    fun hibernate(id: Int): Job = modify(id) { current ->
+        if (!current.canHibernate) null else current.copy(battery = current.maxBattery, temperature = 20)
     }
 
-    fun resetDrone(id: Int) {
-        val current = drone(id) ?: return
-        val updated = current.copy(
+    fun resetDrone(id: Int): Job = modify(id) { current ->
+        current.copy(
             rankLevel = 1,
             battery = 100,
             maxBattery = 100,
@@ -469,75 +587,82 @@ class DroneRepository(
             activeMissionRemaining = 0,
             missionIsStormy = false,
         )
-        updateDrone(updated)
     }
 
-    fun hibernateAll() {
-        drones = drones.map { drone ->
-            if (drone.canHibernate) {
-                drone.copy(battery = drone.maxBattery, temperature = 20)
-            } else drone
-        }
-        persistState()
+    fun hibernateAll(): Job = write {
+        val changed = droneDao.all().map { it.toDomain() }.filter { it.canHibernate }
+            .map { it.copy(battery = it.maxBattery, temperature = 20) }
+        droneDao.saveAll(changed.map { it.toEntity() })
     }
 
-    fun transmitAll() {
+    fun transmitAll(): Job = write {
         var totalReward = 0
-        drones = drones.map { drone ->
-            if (drone.canTransmitData) {
-                totalReward += drone.cargo / 2
-                drone.copy(
-                    cargo = 0,
-                    battery = (drone.battery - 15).coerceAtLeast(0),
-                    temperature = (drone.temperature - 20).coerceAtLeast(20),
-                )
-            } else drone
+        val changed = droneDao.all().map { it.toDomain() }.filter { it.canTransmitData }.map { drone ->
+            totalReward += drone.cargo / 2
+            drone.copy(
+                cargo = 0,
+                battery = (drone.battery - 15).coerceAtLeast(0),
+                temperature = (drone.temperature - 20).coerceAtLeast(20),
+            )
         }
-        credits += totalReward
-        persistState()
+        droneDao.saveAll(changed.map { it.toEntity() })
+        playerDao.addCredits(totalReward)
     }
 
-    fun startMission(id: Int, durationSeconds: Int) {
-        val current = drone(id) ?: return
-        val launchCost = current.missionLaunchCost(durationSeconds)
-        if (!current.canStartMission(durationSeconds, credits)) return
-        credits -= launchCost
-
-        val isLaunchStormy = isStormNow(current.baseCity)
-
-        scope.launch {
-            try {
-                getOrFetchWeather(current.baseCity, forceNetwork = false)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w("DroneRepository", "Ошибка подгрузки погоды перед миссией дрона $id", e)
+    fun startMission(id: Int, durationSeconds: Int): Job {
+        val city = drone(id)?.baseCity
+        val isLaunchStormy = city != null && isStormNow(city)
+        val job = write {
+            val current = droneDao.byId(id)?.toDomain() ?: return@write
+            val money = playerDao.credits() ?: 0
+            if (!current.canStartMission(durationSeconds, money)) return@write
+            playerDao.addCredits(-current.missionLaunchCost(durationSeconds))
+            droneDao.save(
+                current.copy(
+                    activeMissionDuration = durationSeconds,
+                    activeMissionRemaining = durationSeconds,
+                    missionIsStormy = isLaunchStormy,
+                    battery = (current.battery - DroneGameEngine.batteryCostForMission(durationSeconds))
+                        .coerceAtLeast(0),
+                ).toEntity(),
+            )
+        }
+        if (city != null) {
+            scope.launch {
+                job.join()
+                prefetchWeather(city)
             }
         }
-
-        val batteryCost = DroneGameEngine.batteryCostForMission(durationSeconds)
-        val updated = current.copy(
-            activeMissionDuration = durationSeconds,
-            activeMissionRemaining = durationSeconds,
-            missionIsStormy = isLaunchStormy,
-            battery = (current.battery - batteryCost).coerceAtLeast(0),
-        )
-        updateDrone(updated)
+        return job
     }
 
-    private fun tickMissions() {
-        var stateChanged = false
-        var forcePersist = false
+    /**
+     * Раз в секунду двигает миссии. Награда за миссию и состояние дрона меняются в одной
+     * транзакции. Прогресс миссии хранится в базе, поэтому после остановки процесса
+     * миссия продолжится с того же места.
+     */
+    private suspend fun tickMissions() {
+        // Снимок штормовых городов берём здесь, в главном потоке: внутри транзакции код
+        // выполняется в потоке Room, а кэш в памяти принадлежит главному.
+        val stormyCities = cityWeatherCache
+            .filterValues { !it.isExpired && it.weather.toDomain().isStormy }
+            .keys
+            .toSet()
+        val events = mutableListOf<MissionEvent>()
 
-        val updatedDrones = drones.map { drone ->
-            if (drone.activeMissionRemaining > 0) {
-                stateChanged = true
+        val changed = db.withWriteTransaction {
+            val active = droneDao.onMission().map { it.toDomain() }
+            if (active.isEmpty()) return@withWriteTransaction false
+
+            var rewards = 0
+            val updated = active.map { drone ->
                 val newRemaining = drone.activeMissionRemaining - 1
-                val isCityStormy = drone.missionIsStormy || isStormNow(drone.baseCity)
+                val isCityStormy = drone.missionIsStormy || baseFor(drone.baseCity).city in stormyCities
 
-                if (isCityStormy && (drone.activeMissionDuration >= 30) && (newRemaining == (drone.activeMissionDuration / 2))) {
-                    forcePersist = true
-                    triggerStormNotice(drone.name)
+                if (isCityStormy && (drone.activeMissionDuration >= 30) &&
+                    (newRemaining == (drone.activeMissionDuration / 2))
+                ) {
+                    events += MissionEvent.Storm(drone.name)
                     drone.copy(
                         activeMissionDuration = 0,
                         activeMissionRemaining = 0,
@@ -547,13 +672,12 @@ class DroneRepository(
                         temperature = 90,
                     )
                 } else if (newRemaining <= 0) {
-                    forcePersist = true
                     val reward = DroneGameEngine.missionReward(drone.activeMissionDuration)
                     val cargoGain = DroneGameEngine.cargoGain(drone.activeMissionDuration)
                     val expGain = DroneGameEngine.expGain(drone.activeMissionDuration)
-                    credits += reward
+                    rewards += reward
                     val (totalMissions, newRankLevel) = DroneGameEngine.calculateRank(drone.missionsCompleted, expGain)
-                    triggerMissionNotice(drone.name, reward, cargoGain)
+                    events += MissionEvent.Completed(drone.name, reward, cargoGain)
                     drone.copy(
                         activeMissionDuration = 0,
                         activeMissionRemaining = 0,
@@ -566,58 +690,56 @@ class DroneRepository(
                 } else {
                     drone.copy(activeMissionRemaining = newRemaining)
                 }
-            } else drone
-        }
-        if (stateChanged) {
-            drones = updatedDrones
-            val periodicSave = updatedDrones.any { it.activeMissionRemaining > 0 && it.activeMissionRemaining % 5 == 0 }
-            if (forcePersist || periodicSave) {
-                persistState()
             }
+            droneDao.saveAll(updated.map { it.toEntity() })
+            if (rewards > 0) playerDao.addCredits(rewards)
+            true
+        }
+
+        if (changed) {
+            events.forEach { event ->
+                when (event) {
+                    is MissionEvent.Completed -> triggerMissionNotice(event.droneName, event.reward, event.cargoGain)
+                    is MissionEvent.Storm -> triggerStormNotice(event.droneName)
+                }
+            }
+            refresh()
         }
     }
 
-    fun upgradeBattery(id: Int): Boolean {
-        val current = drone(id) ?: return false
+    // ---------------------------------------------------------------- улучшения
+
+    private fun upgrade(id: Int, change: (Drone) -> Drone?): Job = write {
+        val current = droneDao.byId(id)?.toDomain() ?: return@write
         val cost = current.upgradeCost
-        if (credits < cost) return false
-        credits -= cost
+        val money = playerDao.credits() ?: 0
+        if (money < cost) return@write
+        val updated = change(current) ?: return@write
+        playerDao.addCredits(-cost)
+        droneDao.save(updated.toEntity())
+    }
+
+    fun upgradeBattery(id: Int): Job = upgrade(id) { current ->
         val newMax = current.maxBattery + current.batteryBoostAmount
-        val updated = current.copy(
+        current.copy(
             maxBattery = newMax,
             battery = (current.battery + current.batteryBoostAmount).coerceAtMost(newMax),
         )
-        updateDrone(updated)
-        return true
     }
 
-    fun upgradeCargo(id: Int): Boolean {
-        val current = drone(id) ?: return false
-        val cost = current.upgradeCost
-        if (credits < cost) return false
-        credits -= cost
+    fun upgradeCargo(id: Int): Job = upgrade(id) { current ->
         val newMax = current.maxCargo + current.cargoBoostAmount
-        val updated = current.copy(
+        current.copy(
             maxCargo = newMax,
             cargo = current.cargo.coerceAtMost(newMax),
         )
-        updateDrone(updated)
-        return true
     }
 
-    fun upgradeCooling(id: Int): Boolean {
-        val current = drone(id) ?: return false
-        val cost = current.upgradeCost
-        if (credits < cost) return false
-        if (current.heatRate <= 5) return false
-        credits -= cost
-        val updated = current.copy(heatRate = (current.heatRate - current.coolingBoostAmount).coerceAtLeast(5))
-        updateDrone(updated)
-        return true
-    }
-
-    private fun updateDrone(updated: Drone) {
-        drones = drones.map { if (it.id == updated.id) updated else it }
-        persistState()
+    fun upgradeCooling(id: Int): Job = upgrade(id) { current ->
+        if (current.heatRate <= 5) {
+            null
+        } else {
+            current.copy(heatRate = (current.heatRate - current.coolingBoostAmount).coerceAtLeast(5))
+        }
     }
 }

@@ -54,7 +54,11 @@ import com.example.androidgame.ui.components.DroneColors
 import com.example.androidgame.ui.components.DroneImage
 import com.example.androidgame.ui.components.StatusImage
 import com.example.androidgame.ui.components.style
+import com.example.androidgame.domain.model.DroneTelemetry
 import com.example.androidgame.util.SoundManager
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,6 +75,7 @@ fun DroneDetailScreen(
     onUpgradeBattery: () -> Unit,
     onUpgradeCargo: () -> Unit,
     onUpgradeCooling: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onDelete: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -132,7 +137,12 @@ fun DroneDetailScreen(
                     onUpgradeBattery = onUpgradeBattery,
                     onUpgradeCargo = onUpgradeCargo,
                     onUpgradeCooling = onUpgradeCooling,
+                    onToggleFavorite = onToggleFavorite,
                     onDelete = onDelete,
+                )
+                DroneDetailUiState.Loading -> CircularProgressIndicator(
+                    color = DroneColors.Cyan,
+                    modifier = Modifier.padding(top = 48.dp),
                 )
                 DroneDetailUiState.NotFound -> NotFoundBox(onBack)
             }
@@ -157,6 +167,7 @@ private fun ContentBox(
     onUpgradeBattery: () -> Unit,
     onUpgradeCargo: () -> Unit,
     onUpgradeCooling: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val style = drone.status.style()
@@ -208,7 +219,27 @@ private fun ContentBox(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+
+            OutlinedButton(
+                onClick = {
+                    soundManager.play(SoundManager.Effect.CLICK)
+                    onToggleFavorite()
+                },
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = if (drone.isFavorite) DroneColors.Warning else DroneColors.Cyan,
+                ),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = if (drone.isFavorite) "★ В избранном" else "☆ В избранное",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             DroneImage(
                 status = drone.status,
@@ -515,6 +546,7 @@ private fun ContentBox(
                             Text("Дальность: ${telemetry.rangeKm} км", color = DroneColors.TextPrimary, fontSize = 12.sp)
                             Text("Сенсоры: ${telemetry.sensorType}", color = DroneColors.TextPrimary, fontSize = 12.sp)
                             Text(telemetry.notes, color = DroneColors.Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                            UpdatedAtLabel(telemetry)
                         }
                         is WeatherState.Cached -> {
                             val telemetry = weatherState.telemetry
@@ -525,6 +557,7 @@ private fun ContentBox(
                             Text("Дальность: ${telemetry.rangeKm} км", color = DroneColors.TextPrimary, fontSize = 12.sp)
                             Text("Сенсоры: ${telemetry.sensorType}", color = DroneColors.TextPrimary, fontSize = 12.sp)
                             Text(telemetry.notes, color = DroneColors.Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                            UpdatedAtLabel(telemetry)
                             if (!weatherState.canRetry) {
                                 Text(weatherState.reason, color = DroneColors.Warning, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             }
@@ -840,6 +873,34 @@ fun DetailMetricBar(label: String, value: Int, unit: String, color: Color) {
                 .clip(RoundedCornerShape(4.dp)),
             color = if (color == Color.Unspecified) DroneColors.Cyan else color,
             trackColor = DroneColors.SurfaceAlt,
+        )
+    }
+}
+
+
+/**
+ * Когда данные получены с сервера. Для сохранённых данных (без интернета) явно предупреждаем,
+ * что они могут быть устаревшими, и показываем время последнего обновления.
+ */
+@Composable
+private fun UpdatedAtLabel(telemetry: DroneTelemetry) {
+    val time = telemetry.fetchedAt
+        ?.let { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(it)) }
+        ?: "неизвестно"
+    if (telemetry.isOnlineData) {
+        Text(
+            text = "Обновлено: $time",
+            color = DroneColors.Good,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    } else {
+        Text(
+            text = "⚠ Данные могут быть устаревшими. Последнее обновление: $time",
+            color = DroneColors.Warning,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 2.dp),
         )
     }
 }

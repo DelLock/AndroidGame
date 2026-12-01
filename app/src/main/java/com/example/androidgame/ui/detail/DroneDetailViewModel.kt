@@ -11,6 +11,10 @@ import com.example.androidgame.data.DroneNotFoundException
 import com.example.androidgame.data.DroneRepository
 import com.example.androidgame.domain.model.Drone
 import com.example.androidgame.domain.model.DroneTelemetry
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -22,6 +26,7 @@ sealed interface WeatherState {
 }
 
 sealed interface DroneDetailUiState {
+    data object Loading : DroneDetailUiState
     data class Content(
         val drone: Drone,
         val weatherState: WeatherState,
@@ -30,10 +35,21 @@ sealed interface DroneDetailUiState {
     data object NotFound : DroneDetailUiState
 }
 
-class DroneDetailViewModel(
-    private val droneId: Int,
+/**
+ * Номер дрона известен только при открытии карточки (ключ в стеке навигации), поэтому
+ * параметр `droneId` передаём сами (@Assisted), а репозиторий подставляет Hilt.
+ * Своя ViewModel на каждую открытую карточку.
+ */
+@HiltViewModel(assistedFactory = DroneDetailViewModel.Factory::class)
+class DroneDetailViewModel @AssistedInject constructor(
+    @Assisted private val droneId: Int,
     private val repo: DroneRepository,
 ) : ViewModel() {
+
+    @AssistedFactory
+    interface Factory {
+        fun create(droneId: Int): DroneDetailViewModel
+    }
 
     private var weather: WeatherState by mutableStateOf(WeatherState.Loading)
     private var retryCount by mutableIntStateOf(0)
@@ -46,6 +62,7 @@ class DroneDetailViewModel(
 
     val uiState: DroneDetailUiState
         get() {
+            if (!repo.isLoaded) return DroneDetailUiState.Loading
             val drone = repo.drone(droneId) ?: return DroneDetailUiState.NotFound
             return DroneDetailUiState.Content(drone, applyRetryLimit(weather), repo.credits)
         }
@@ -84,26 +101,43 @@ class DroneDetailViewModel(
         repo.collectData(droneId, isWindy)
     }
 
-    fun onTransmitData() = repo.transmitData(droneId)
+    fun onTransmitData() {
+        repo.transmitData(droneId)
+    }
 
-    fun onHibernate() = repo.hibernate(droneId)
+    fun onHibernate() {
+        repo.hibernate(droneId)
+    }
 
-    fun onReset() = repo.resetDrone(droneId)
+    fun onReset() {
+        repo.resetDrone(droneId)
+    }
 
     fun onStartMission(durationSeconds: Int) {
         repo.startMission(id = droneId, durationSeconds = durationSeconds)
     }
 
-    fun onUpgradeBattery() = repo.upgradeBattery(droneId)
+    fun onUpgradeBattery() {
+        repo.upgradeBattery(droneId)
+    }
 
-    fun onUpgradeCargo() = repo.upgradeCargo(droneId)
+    fun onUpgradeCargo() {
+        repo.upgradeCargo(droneId)
+    }
 
-    fun onUpgradeCooling() = repo.upgradeCooling(droneId)
+    fun onUpgradeCooling() {
+        repo.upgradeCooling(droneId)
+    }
 
-    fun onDelete() = repo.deleteDrone(droneId)
+    fun onToggleFavorite() {
+        repo.toggleFavorite(droneId)
+    }
+
+    fun onDelete() {
+        repo.deleteDrone(droneId)
+    }
 
     private fun loadWeather(forceNetwork: Boolean) {
-        if (repo.drone(droneId) == null) return
         weather = WeatherState.Loading
         weatherJob = viewModelScope.launch {
             try {

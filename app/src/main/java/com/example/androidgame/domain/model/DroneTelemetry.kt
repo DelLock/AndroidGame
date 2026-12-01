@@ -13,4 +13,6 @@ data class DroneTelemetry(
     val isOnlineData: Boolean,
     val canRetry: Boolean = true,
     val isExpired: Boolean = false,
+    /** Когда данные получены с сервера (мс). Для кэша — время последнего успешного ответа. */
+    val fetchedAt: Long? = null,
 )

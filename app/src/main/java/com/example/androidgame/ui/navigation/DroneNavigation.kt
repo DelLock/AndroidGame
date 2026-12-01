@@ -2,14 +2,13 @@ package com.example.androidgame.ui.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
-import com.example.androidgame.data.DroneRepository
 import com.example.androidgame.ui.detail.DroneDetailScreen
 import com.example.androidgame.ui.detail.DroneDetailViewModel
 import com.example.androidgame.ui.list.DroneListScreen
@@ -23,7 +22,7 @@ data object DroneListKey : NavKey
 data class DroneDetailKey(val droneId: Int) : NavKey
 
 @Composable
-fun DroneNavigation(repo: DroneRepository, modifier: Modifier = Modifier) {
+fun DroneNavigation(modifier: Modifier = Modifier) {
     val backStack = rememberNavBackStack(DroneListKey)
     NavDisplay(
         backStack = backStack,
@@ -35,12 +34,15 @@ fun DroneNavigation(repo: DroneRepository, modifier: Modifier = Modifier) {
         ),
         entryProvider = entryProvider {
             entry<DroneListKey> {
-                val viewModel = viewModel { DroneListViewModel(repo) }
+                val viewModel: DroneListViewModel = hiltViewModel()
                 val state = viewModel.uiState
                 DroneListScreen(
                     state = state,
                     onSearchQueryChange = viewModel::onSearchQueryChange,
                     onFilterChange = viewModel::onFilterChange,
+                    onSortChange = viewModel::onSortChange,
+                    onToggleFavoritesOnly = viewModel::onToggleFavoritesOnly,
+                    onToggleFavorite = viewModel::onToggleFavorite,
                     onAddDrone = viewModel::onAddDrone,
                     onDeleteDrone = viewModel::onDeleteDrone,
                     onRestoreDeletedDrone = viewModel::onRestoreDeletedDrone,
@@ -55,7 +57,9 @@ fun DroneNavigation(repo: DroneRepository, modifier: Modifier = Modifier) {
                 )
             }
             entry<DroneDetailKey> { key ->
-                val viewModel = viewModel { DroneDetailViewModel(key.droneId, repo) }
+                val viewModel = hiltViewModel<DroneDetailViewModel, DroneDetailViewModel.Factory>(
+                    creationCallback = { it.create(key.droneId) },
+                )
                 val close: () -> Unit = {
                     if (backStack.lastOrNull() == key) {
                         backStack.removeLastOrNull()
@@ -74,6 +78,7 @@ fun DroneNavigation(repo: DroneRepository, modifier: Modifier = Modifier) {
                     onUpgradeBattery = viewModel::onUpgradeBattery,
                     onUpgradeCargo = viewModel::onUpgradeCargo,
                     onUpgradeCooling = viewModel::onUpgradeCooling,
+                    onToggleFavorite = viewModel::onToggleFavorite,
                     onDelete = {
                         viewModel.onDelete()
                         close()

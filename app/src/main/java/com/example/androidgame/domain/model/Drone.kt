@@ -1,8 +1,5 @@
 package com.example.androidgame.domain.model
 
-import kotlinx.serialization.Serializable
-
-@Serializable
 data class Drone(
     val id: Int,
     val name: String,
@@ -18,6 +15,7 @@ data class Drone(
     val activeMissionDuration: Int = 0,
     val activeMissionRemaining: Int = 0,
     val missionIsStormy: Boolean = false,
+    val isFavorite: Boolean = false,
 ) {
     val status: Status
         get() = when {

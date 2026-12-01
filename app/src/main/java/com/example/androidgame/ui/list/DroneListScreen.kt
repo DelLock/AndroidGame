@@ -56,6 +56,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.androidgame.domain.model.Drone
+import com.example.androidgame.domain.model.DroneSort
 import com.example.androidgame.domain.model.startDrones
 import com.example.androidgame.ui.components.DroneColors
 import com.example.androidgame.ui.components.DroneImage
@@ -73,6 +74,9 @@ fun DroneListScreen(
     modifier: Modifier = Modifier,
     onSearchQueryChange: (String) -> Unit = {},
     onFilterChange: (DroneFilter) -> Unit = {},
+    onSortChange: (DroneSort) -> Unit = {},
+    onToggleFavoritesOnly: () -> Unit = {},
+    onToggleFavorite: (Int) -> Unit = {},
     onRestoreDeletedDrone: () -> Unit = {},
     onDismissMissionNotice: () -> Unit = {},
     onHibernateAll: () -> Unit = {},
@@ -88,6 +92,7 @@ fun DroneListScreen(
 
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var filterMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    var sortMenuExpanded by rememberSaveable { mutableStateOf(false) }
     var newDroneNameInput by rememberSaveable { mutableStateOf("") }
 
     Scaffold(
@@ -290,6 +295,75 @@ fun DroneListScreen(
                 }
             }
 
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Сортировка и «избранные»: параметры уходят в SQL-запрос, список приходит от базы данных.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box {
+                    OutlinedButton(
+                        onClick = {
+                            soundManager.play(SoundManager.Effect.CLICK)
+                            sortMenuExpanded = true
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = DroneColors.Cyan,
+                            containerColor = DroneColors.Surface,
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    ) {
+                        Text("Сортировка: ${state.sort.title} ▾", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    DropdownMenu(
+                        expanded = sortMenuExpanded,
+                        onDismissRequest = { sortMenuExpanded = false },
+                        containerColor = DroneColors.SurfaceAlt,
+                    ) {
+                        DroneSort.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = option.title,
+                                        color = if (state.sort == option) DroneColors.Cyan else DroneColors.TextPrimary,
+                                        fontWeight = if (state.sort == option) FontWeight.Bold else FontWeight.Normal,
+                                        fontSize = 12.sp,
+                                    )
+                                },
+                                onClick = {
+                                    soundManager.play(SoundManager.Effect.CLICK)
+                                    onSortChange(option)
+                                    sortMenuExpanded = false
+                                },
+                            )
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        soundManager.play(SoundManager.Effect.CLICK)
+                        onToggleFavoritesOnly()
+                    },
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (state.onlyFavorites) DroneColors.Warning else DroneColors.Cyan,
+                        containerColor = DroneColors.Surface,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = if (state.onlyFavorites) "★ Только избранные" else "☆ Избранные",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
             AnimatedVisibility(
                 visible = state.missionNoticeMessage != null,
                 enter = fadeIn() + expandVertically(),
@@ -408,7 +482,13 @@ fun DroneListScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = "Список дронов пуст",
+                        text = when {
+                            state.isLoading -> "Загрузка..."
+                            state.searchQuery.isNotBlank() ||
+                                state.selectedFilter != DroneFilter.ALL ||
+                                state.onlyFavorites -> "Ничего не найдено"
+                            else -> "Список дронов пуст"
+                        },
                         style = MaterialTheme.typography.bodyLarge,
                         color = DroneColors.Muted,
                     )
@@ -430,6 +510,10 @@ fun DroneListScreen(
                             onDelete = {
                                 soundManager.play(SoundManager.Effect.DELETE)
                                 onDeleteDrone(drone.id)
+                            },
+                            onToggleFavorite = {
+                                soundManager.play(SoundManager.Effect.CLICK)
+                                onToggleFavorite(drone.id)
                             },
                         )
                     }
@@ -504,6 +588,7 @@ fun DroneItemCard(
     onSelect: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    onToggleFavorite: () -> Unit = {},
 ) {
     val style = drone.status.style()
 
@@ -543,6 +628,14 @@ fun DroneItemCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Text(
+                        text = if (drone.isFavorite) "★" else "☆",
+                        fontSize = 18.sp,
+                        color = if (drone.isFavorite) DroneColors.Warning else DroneColors.Muted,
+                        modifier = Modifier
+                            .padding(start = 6.dp)
+                            .clickable(onClick = onToggleFavorite),
                     )
                     Surface(
                         shape = RoundedCornerShape(8.dp),

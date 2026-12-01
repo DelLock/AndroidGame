@@ -7,11 +7,22 @@ import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.example.androidgame.data.DroneRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class ConnectivityMonitor(
-    context: Context,
-    private val onChange: (Boolean) -> Unit,
+/**
+ * Следит за сетью и сообщает репозиторию, есть ли интернет. Подпиской управляет DroneApp:
+ * регистрирует, пока виден хотя бы один экран, и отписывает, когда приложение уходит в фон.
+ */
+@Singleton
+class ConnectivityMonitor @Inject constructor(
+    @ApplicationContext context: Context,
+    private val repository: DroneRepository,
 ) {
+    private fun onChange(online: Boolean) = repository.onSystemNetworkChanged(online)
+
     private val cm = context.getSystemService(ConnectivityManager::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var registered = false
