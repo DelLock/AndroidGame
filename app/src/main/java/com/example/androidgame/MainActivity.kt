@@ -35,9 +35,9 @@ class MainActivity : ComponentActivity() {
                         // В обычной сборке (live) панель пуста, в тестовой (mock) — выбор сценария сервера.
                         TestModeOverlay(
                             modifier = Modifier
-                                .align(Alignment.TopEnd)
+                                .align(Alignment.TopStart)
                                 .statusBarsPadding()
-                                .padding(top = 4.dp, end = 8.dp)
+                                .padding(top = 58.dp, start = 12.dp)
                                 .zIndex(99f)
                         )
                     }
