@@ -38,6 +38,7 @@ fun DroneNavigation(modifier: Modifier = Modifier) {
                 val state = viewModel.uiState
                 DroneListScreen(
                     state = state,
+                    soundManager = viewModel.soundManager,
                     onSearchQueryChange = viewModel::onSearchQueryChange,
                     onFilterChange = viewModel::onFilterChange,
                     onSortChange = viewModel::onSortChange,
@@ -67,6 +68,7 @@ fun DroneNavigation(modifier: Modifier = Modifier) {
                 }
                 DroneDetailScreen(
                     state = viewModel.uiState,
+                    soundManager = viewModel.soundManager,
                     onRefreshWeather = viewModel::onRefreshWeather,
                     onRename = viewModel::onRename,
                     onSetBase = viewModel::onSetBase,

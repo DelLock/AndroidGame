@@ -37,11 +37,13 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun retrofit(client: OkHttpClient): Retrofit = Retrofit.Builder()
+    fun json(): Json = Json { ignoreUnknownKeys = true }
+
+    @Provides
+    @Singleton
+    fun retrofit(client: OkHttpClient, json: Json): Retrofit = Retrofit.Builder()
         .baseUrl(BASE_URL)
         .client(client)
         .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
         .build()
 }
-
-private val json = Json { ignoreUnknownKeys = true }

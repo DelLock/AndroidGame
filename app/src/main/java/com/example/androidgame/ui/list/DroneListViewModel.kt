@@ -8,6 +8,7 @@ import com.example.androidgame.data.DroneRepository
 import com.example.androidgame.domain.model.Drone
 import com.example.androidgame.domain.model.DroneListQuery
 import com.example.androidgame.domain.model.DroneSort
+import com.example.androidgame.util.SoundManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 
@@ -30,6 +31,7 @@ data class DroneListUiState(
 @HiltViewModel
 class DroneListViewModel @Inject constructor(
     private val repo: DroneRepository,
+    val soundManager: SoundManager,
 ) : ViewModel() {
 
     private var searchQuery by mutableStateOf("")

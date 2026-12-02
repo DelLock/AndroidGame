@@ -1,13 +1,13 @@
 package com.example.androidgame.data.legacy
 
-import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import com.example.androidgame.data.CachedWeather
 import com.example.androidgame.domain.model.Drone
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
+import javax.inject.Named
 import javax.inject.Singleton
 
 /**
@@ -17,11 +17,9 @@ import javax.inject.Singleton
  */
 @Singleton
 class LegacyPrefsImporter @Inject constructor(
-    @ApplicationContext context: Context,
+    @Named("legacy_prefs") private val prefs: SharedPreferences,
+    private val json: Json,
 ) {
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val json = Json { ignoreUnknownKeys = true }
-
     class LegacyState(
         val drones: List<Drone>,
         val credits: Int,
@@ -49,7 +47,6 @@ class LegacyPrefsImporter @Inject constructor(
     }
 
     private companion object {
-        const val PREFS_NAME = "drone_hub_storage"
         const val KEY_DRONES = "saved_drones_list"
         const val KEY_WEATHER = "saved_weather_cache"
         const val KEY_CREDITS = "saved_credits"

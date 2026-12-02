@@ -71,7 +71,7 @@
 
 ## Внедрение зависимостей: Hilt (требование 7)
 
-Ни один класс приложения не создаёт и не ищет свои зависимости сам: всё приходит через конструктор (`@Inject`), `@Provides` в модулях или `@AssistedInject`. В `DroneApp` нет ни одной строки сборки объектов. **Koin не используется.**
+Ни один класс приложения не создаёт и не ищет свои зависимости сам: всё приходит через конструктор (`@Inject`), `@Provides` в модулях или `@AssistedInject`. Объекты создаются только в пакете `di` (и в `src/mock`/`src/live`); в экранах, `ViewModel`, репозитории и `DroneApp` нет ни одного `SoundManager()`, `Json {}`, `getSystemService` и т. п. **Koin не используется.**
 
 | Зависимость | Где задана | Время жизни | Почему |
 |---|---|---|---|
@@ -81,7 +81,12 @@
 | `CoroutineScope` приложения (`MainScope()`) | `CoroutinesModule` | `@Singleton` | миссии и записи в базу живут вместе с процессом |
 | `DroneRepository` | `@Inject constructor` | `@Singleton` | в нём общее состояние всех экранов |
 | `ConnectivityMonitor` | `@Inject constructor` | `@Singleton` | один слушатель сети на приложение; подпиской управляет `DroneApp` |
+| `ConnectivityManager`, `Handler` главного потока (`@Named("main")`) | `SystemModule` | `@Singleton` | системные объекты берутся у Android в одном месте и приходят в классы готовыми |
 | `LegacyPrefsImporter` | `@Inject constructor` | `@Singleton` | нужен один раз при старте; без состояния |
+| `SharedPreferences` прежней версии (`@Named("legacy_prefs")`) | `SystemModule` | `@Singleton` | нужен только для разового переноса данных |
+| `Json` | `NetworkModule` | `@Singleton` | одни настройки разбора для Retrofit и импорта старых данных |
+| `ToneSource` (`ToneGenerator`) | `SoundModule` | `@Singleton` | единственное место, где создаётся генератор звука |
+| `SoundManager` | `@Inject constructor` | `@Singleton` | настройка «звук вкл/выкл» общая для экранов; на экраны попадает через ViewModel |
 | DAO | методы `DroneDatabase` | берутся из базы | без состояния |
 | `DroneListViewModel` | `@HiltViewModel` | запись в стеке навигации | `hiltViewModel()` |
 | `DroneDetailViewModel` | `@HiltViewModel` + `@AssistedInject` | запись в стеке (своя на карточку) | `droneId` известен только при открытии: передаётся через `creationCallback` |

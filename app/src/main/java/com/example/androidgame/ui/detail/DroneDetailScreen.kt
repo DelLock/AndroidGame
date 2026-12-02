@@ -32,7 +32,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +63,7 @@ import java.util.Locale
 @Composable
 fun DroneDetailScreen(
     state: DroneDetailUiState,
+    soundManager: SoundManager,
     onRefreshWeather: () -> Unit,
     onRename: (String) -> Unit,
     onSetBase: (String) -> Unit,
@@ -80,13 +80,6 @@ fun DroneDetailScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val soundManager = remember { SoundManager() }
-    DisposableEffect(soundManager) {
-        onDispose {
-            soundManager.release()
-        }
-    }
-
     Scaffold(
         topBar = {
             TopAppBar(

@@ -41,7 +41,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,11 +62,13 @@ import com.example.androidgame.ui.components.DroneImage
 import com.example.androidgame.ui.components.StatusImage
 import com.example.androidgame.ui.components.style
 import com.example.androidgame.util.SoundManager
+import com.example.androidgame.util.ToneSource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DroneListScreen(
     state: DroneListUiState,
+    soundManager: SoundManager,
     onAddDrone: (String?) -> Unit,
     onDeleteDrone: (Int) -> Unit,
     onSelectDrone: (Int) -> Unit,
@@ -83,12 +84,6 @@ fun DroneListScreen(
     onTransmitAll: () -> Unit = {},
 ) {
     val isOnline = state.isOnline
-    val soundManager = remember { SoundManager() }
-    DisposableEffect(soundManager) {
-        onDispose {
-            soundManager.release()
-        }
-    }
 
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var filterMenuExpanded by rememberSaveable { mutableStateOf(false) }
@@ -728,6 +723,7 @@ fun DroneListScreenPreview() {
     MaterialTheme {
         DroneListScreen(
             state = DroneListUiState(drones = startDrones()),
+            soundManager = SoundManager(ToneSource(null)),
             onAddDrone = {},
             onDeleteDrone = {},
             onSelectDrone = {},

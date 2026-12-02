@@ -11,6 +11,7 @@ import com.example.androidgame.data.DroneNotFoundException
 import com.example.androidgame.data.DroneRepository
 import com.example.androidgame.domain.model.Drone
 import com.example.androidgame.domain.model.DroneTelemetry
+import com.example.androidgame.util.SoundManager
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -44,6 +45,7 @@ sealed interface DroneDetailUiState {
 class DroneDetailViewModel @AssistedInject constructor(
     @Assisted private val droneId: Int,
     private val repo: DroneRepository,
+    val soundManager: SoundManager,
 ) : ViewModel() {
 
     @AssistedFactory
