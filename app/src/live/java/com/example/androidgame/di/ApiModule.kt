@@ -8,7 +8,6 @@ import dagger.hilt.components.SingletonComponent
 import retrofit2.Retrofit
 import javax.inject.Singleton
 
-/** Обычный режим (вариант сборки live): запросы идут на настоящий Open-Meteo. */
 @Module
 @InstallIn(SingletonComponent::class)
 object ApiModule {

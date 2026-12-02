@@ -7,7 +7,6 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 
-/** Тестовый режим (вариант сборки mock): вместо сервера отвечает MockOpenMeteoApi. */
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class ApiModule {

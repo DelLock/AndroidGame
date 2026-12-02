@@ -16,10 +16,6 @@ import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-/**
- * Подмена сервера Open-Meteo. Бросает те же исключения, что и настоящий стек Retrofit,
- * поэтому повторы, кэш и сообщения об ошибках работают как в обычной сборке.
- */
 @Singleton
 class MockOpenMeteoApi @Inject constructor(
     private val controller: MockServerController,

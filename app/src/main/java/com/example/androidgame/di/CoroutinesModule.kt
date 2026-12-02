@@ -8,7 +8,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import javax.inject.Singleton
 
-/** Корутины приложения (миссии, фоновые записи в базу): живут, пока жив процесс. */
 @Module
 @InstallIn(SingletonComponent::class)
 object CoroutinesModule {

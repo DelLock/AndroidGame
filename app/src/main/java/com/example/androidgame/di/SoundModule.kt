@@ -9,7 +9,6 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
-/** Единственное место, где создаётся ToneGenerator. Один на приложение, как и SoundManager. */
 @Module
 @InstallIn(SingletonComponent::class)
 object SoundModule {

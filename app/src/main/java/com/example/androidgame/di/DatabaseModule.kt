@@ -10,7 +10,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
-/** Одна база на файл `drone_hub.db`: @Singleton. DAO Hilt берёт у базы по требованию. */
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {

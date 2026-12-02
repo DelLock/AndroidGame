@@ -13,7 +13,6 @@ import dagger.hilt.components.SingletonComponent
 import javax.inject.Named
 import javax.inject.Singleton
 
-/** Объекты Android, которые берутся у системы. Классы приложения получают их готовыми. */
 @Module
 @InstallIn(SingletonComponent::class)
 object SystemModule {
@@ -23,13 +22,11 @@ object SystemModule {
     fun connectivityManager(@ApplicationContext context: Context): ConnectivityManager =
         requireNotNull(context.getSystemService(ConnectivityManager::class.java))
 
-    /** Handler главного потока: колбэки сети меняют состояние из того же потока, что и пользователь. */
     @Provides
     @Singleton
     @Named("main")
     fun mainHandler(): Handler = Handler(Looper.getMainLooper())
 
-    /** Файл настроек прежней версии (до Room): нужен только для разового переноса данных. */
     @Provides
     @Singleton
     @Named("legacy_prefs")

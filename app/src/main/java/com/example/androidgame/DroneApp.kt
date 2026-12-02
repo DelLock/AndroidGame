@@ -7,10 +7,6 @@ import com.example.androidgame.util.ConnectivityMonitor
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
-/**
- * Корень графа зависимостей: объекты здесь не создаются — их собирает Hilt
- * (модули в пакете `di`). Application лишь получает готовый монитор сети.
- */
 @HiltAndroidApp
 class DroneApp : Application() {
 
@@ -19,7 +15,6 @@ class DroneApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // Подписка на уровне приложения: пока виден хотя бы один экран.
         registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             private var startedActivities = 0
 

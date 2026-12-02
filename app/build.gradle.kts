@@ -23,10 +23,6 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // Режим работы с сервером выбирается вариантом сборки (Build Variants), а не правкой кода:
-    //   live — настоящий Open-Meteo; mock — подменённые ответы сервера и панель сценариев.
-    // Реализация OpenMeteoApi лежит в отдельных наборах исходников src/live и src/mock
-    // (по образцу debug/release из лекции про DI).
     flavorDimensions += "mode"
     productFlavors {
         create("live") {
@@ -34,7 +30,6 @@ android {
         }
         create("mock") {
             dimension = "mode"
-            // Отдельный пакет: тестовую сборку можно держать на устройстве рядом с обычной.
             applicationIdSuffix = ".mock"
             versionNameSuffix = "-mock"
         }
@@ -58,7 +53,6 @@ android {
     }
 }
 
-// История схемы базы данных хранится в репозитории: app/schemas/<класс базы>/<версия>.json
 room3 {
     schemaDirectory("$projectDir/schemas")
 }
@@ -83,7 +77,6 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging.interceptor)
 
-    // Room 3 (только через KSP) и Hilt — как в лекциях про базы данных и DI.
     implementation(libs.androidx.room.runtime)
     ksp(libs.androidx.room.compiler)
     implementation(libs.hilt.android)

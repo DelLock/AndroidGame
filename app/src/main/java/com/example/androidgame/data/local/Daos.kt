@@ -19,14 +19,6 @@ interface DroneDao {
     @Query("SELECT COALESCE(MAX(id), 0) FROM drones")
     suspend fun maxId(): Int
 
-    /**
-     * Поиск, фильтры и сортировка выполняются самой базой одним запросом.
-     *
-     * - `query` — уже в нижнем регистре, пустая строка = без поиска (instr вместо LIKE,
-     *   чтобы `%` и `_` в названии не считались шаблонами);
-     * - `status` — имя состояния, пустая строка = любое;
-     * - `sort` — имя DroneSort: CASE выбирает, по какой колонке упорядочивать.
-     */
     @Query(
         """
         SELECT * FROM drones

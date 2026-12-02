@@ -15,11 +15,6 @@ import javax.inject.Singleton
 
 const val BASE_URL = "https://api.open-meteo.com/"
 
-/**
- * Сеть: клиент и Retrofit — дорогие объекты с общим пулом соединений, поэтому @Singleton.
- * Сам `OpenMeteoApi` в этом модуле не создаётся: его даёт `ApiModule`, у которого две
- * реализации — в `src/live` (настоящий сервер) и в `src/mock` (подменённые ответы).
- */
 @Module
 @InstallIn(SingletonComponent::class)
 object NetworkModule {
