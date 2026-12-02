@@ -642,6 +642,9 @@ class DroneRepository @Inject constructor(
      * миссия продолжится с того же места.
      */
     private suspend fun tickMissions() {
+        // Вылетов нет — базу не трогаем: иначе каждую секунду открывалась бы транзакция.
+        if (drones.none { it.activeMissionRemaining > 0 }) return
+
         // Снимок штормовых городов берём здесь, в главном потоке: внутри транзакции код
         // выполняется в потоке Room, а кэш в памяти принадлежит главному.
         val stormyCities = cityWeatherCache
