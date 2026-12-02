@@ -5,22 +5,18 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Handler
 import android.util.Log
-import com.example.androidgame.data.DroneRepository
+import com.example.androidgame.data.WeatherRepository
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
 
-/**
- * Следит за сетью и сообщает репозиторию, есть ли интернет. Подпиской управляет DroneApp:
- * регистрирует, пока виден хотя бы один экран, и отписывает, когда приложение уходит в фон.
- */
 @Singleton
 class ConnectivityMonitor @Inject constructor(
     private val cm: ConnectivityManager,
     @Named("main") private val mainHandler: Handler,
-    private val repository: DroneRepository,
+    private val weatherRepository: WeatherRepository,
 ) {
-    private fun onChange(online: Boolean) = repository.onSystemNetworkChanged(online)
+    private fun onChange(online: Boolean) = weatherRepository.onSystemNetworkChanged(online)
 
     private var registered = false
 
@@ -38,7 +34,6 @@ class ConnectivityMonitor @Inject constructor(
         if (registered) return
         onChange(currentlyOnline())
         try {
-            // Handler главного потока: состояние меняется из того же потока, что и действия пользователя.
             cm.registerDefaultNetworkCallback(callback, mainHandler)
             registered = true
         } catch (e: RuntimeException) {

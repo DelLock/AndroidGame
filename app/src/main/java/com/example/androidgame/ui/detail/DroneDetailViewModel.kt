@@ -7,8 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.androidgame.data.DroneNetworkException
-import com.example.androidgame.data.DroneNotFoundException
 import com.example.androidgame.data.DroneRepository
+import com.example.androidgame.data.WeatherRepository
 import com.example.androidgame.domain.model.Drone
 import com.example.androidgame.domain.model.DroneTelemetry
 import com.example.androidgame.util.SoundManager
@@ -36,15 +36,11 @@ sealed interface DroneDetailUiState {
     data object NotFound : DroneDetailUiState
 }
 
-/**
- * Номер дрона известен только при открытии карточки (ключ в стеке навигации), поэтому
- * параметр `droneId` передаём сами (@Assisted), а репозиторий подставляет Hilt.
- * Своя ViewModel на каждую открытую карточку.
- */
 @HiltViewModel(assistedFactory = DroneDetailViewModel.Factory::class)
 class DroneDetailViewModel @AssistedInject constructor(
     @Assisted private val droneId: Int,
     private val repo: DroneRepository,
+    private val weatherRepo: WeatherRepository,
     val soundManager: SoundManager,
 ) : ViewModel() {
 
@@ -55,28 +51,44 @@ class DroneDetailViewModel @AssistedInject constructor(
 
     private var weather: WeatherState by mutableStateOf(WeatherState.Loading)
     private var retryCount by mutableIntStateOf(0)
-    private var seenRestoreCount by mutableIntStateOf(repo.networkRestoreCount)
+    private var seenRestoreCount by mutableIntStateOf(weatherRepo.networkRestoreCount)
     private var weatherJob: Job? = null
 
-    // После возвращения сети старые попытки не считаются.
+    private var currentDrone by mutableStateOf<Drone?>(null)
+    private var currentCredits by mutableIntStateOf(300)
+    private var isDroneLoaded by mutableStateOf(false)
+
     private val usedRetries: Int
-        get() = if (seenRestoreCount == repo.networkRestoreCount) retryCount else 0
+        get() = if (seenRestoreCount == weatherRepo.networkRestoreCount) retryCount else 0
 
     val uiState: DroneDetailUiState
         get() {
-            if (!repo.isLoaded) return DroneDetailUiState.Loading
-            val drone = repo.drone(droneId) ?: return DroneDetailUiState.NotFound
-            return DroneDetailUiState.Content(drone, applyRetryLimit(weather), repo.credits)
+            if (!isDroneLoaded) return DroneDetailUiState.Loading
+            val drone = currentDrone ?: return DroneDetailUiState.NotFound
+            return DroneDetailUiState.Content(drone, applyRetryLimit(weather), currentCredits)
         }
 
     init {
+        viewModelScope.launch {
+            repo.observeCredits().collect { currentCredits = it }
+        }
+        viewModelScope.launch {
+            repo.observeDrone(droneId).collect { drone ->
+                isDroneLoaded = true
+                val previousBase = currentDrone?.baseCity
+                currentDrone = drone
+                if (drone != null && previousBase != drone.baseCity && weatherJob?.isActive != true) {
+                    loadWeather(forceNetwork = false)
+                }
+            }
+        }
         loadWeather(forceNetwork = false)
     }
 
     fun onRefreshWeather() {
         if (weatherJob?.isActive == true || usedRetries >= MAX_MANUAL_RETRIES) return
         retryCount = usedRetries + 1
-        seenRestoreCount = repo.networkRestoreCount
+        seenRestoreCount = weatherRepo.networkRestoreCount
         loadWeather(forceNetwork = true)
     }
 
@@ -85,7 +97,7 @@ class DroneDetailViewModel @AssistedInject constructor(
     }
 
     fun onSetBase(baseCity: String) {
-        val drone = repo.drone(droneId) ?: return
+        val drone = currentDrone ?: return
         if (drone.status == Drone.Status.ON_MISSION) return
         repo.setDroneBase(droneId, baseCity)
         retryCount = 0
@@ -142,8 +154,12 @@ class DroneDetailViewModel @AssistedInject constructor(
     private fun loadWeather(forceNetwork: Boolean) {
         weather = WeatherState.Loading
         weatherJob = viewModelScope.launch {
+            val target = currentDrone ?: repo.drone(droneId)
+            if (target == null) {
+                return@launch
+            }
             try {
-                val telemetry = repo.fetchTelemetry(droneId, forceRefresh = forceNetwork)
+                val telemetry = weatherRepo.fetchTelemetry(target, forceRefresh = forceNetwork)
                 weather = if (telemetry.isOnlineData) {
                     retryCount = 0
                     WeatherState.Loaded(telemetry)
@@ -154,8 +170,6 @@ class DroneDetailViewModel @AssistedInject constructor(
                         canRetry = telemetry.canRetry,
                     )
                 }
-            } catch (e: DroneNotFoundException) {
-                // Дрон удалён: uiState сам вернёт NotFound.
             } catch (e: DroneNetworkException) {
                 weather = WeatherState.Failed(e.reason.userMessage, e.canRetry)
             }
