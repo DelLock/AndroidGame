@@ -17,7 +17,10 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds
 
 sealed interface WeatherState {
     data object Loading : WeatherState
@@ -55,7 +58,6 @@ class DroneDetailViewModel @AssistedInject constructor(
     private var weatherJob: Job? = null
 
     private var currentDrone by mutableStateOf<Drone?>(null)
-    private var currentCredits by mutableIntStateOf(300)
     private var isDroneLoaded by mutableStateOf(false)
 
     private val usedRetries: Int
@@ -65,24 +67,32 @@ class DroneDetailViewModel @AssistedInject constructor(
         get() {
             if (!isDroneLoaded) return DroneDetailUiState.Loading
             val drone = currentDrone ?: return DroneDetailUiState.NotFound
-            return DroneDetailUiState.Content(drone, applyRetryLimit(weather), currentCredits)
+            return DroneDetailUiState.Content(drone, applyRetryLimit(weather), repo.credits)
         }
 
     init {
+        refreshDrone()
+        loadWeather(forceNetwork = false)
         viewModelScope.launch {
-            repo.observeCredits().collect { currentCredits = it }
-        }
-        viewModelScope.launch {
-            repo.observeDrone(droneId).collect { drone ->
-                isDroneLoaded = true
-                val previousBase = currentDrone?.baseCity
-                currentDrone = drone
-                if (drone != null && previousBase != drone.baseCity && weatherJob?.isActive != true) {
-                    loadWeather(forceNetwork = false)
+            while (isActive) {
+                delay(1.seconds)
+                if (currentDrone?.activeMissionRemaining?.let { it > 0 } == true) {
+                    refreshDrone()
                 }
             }
         }
-        loadWeather(forceNetwork = false)
+    }
+
+    private fun refreshDrone() {
+        viewModelScope.launch {
+            val drone = repo.drone(droneId)
+            isDroneLoaded = true
+            val previousBase = currentDrone?.baseCity
+            currentDrone = drone
+            if (drone != null && previousBase != drone.baseCity && weatherJob?.isActive != true) {
+                loadWeather(forceNetwork = false)
+            }
+        }
     }
 
     fun onRefreshWeather() {
@@ -94,6 +104,7 @@ class DroneDetailViewModel @AssistedInject constructor(
 
     fun onRename(newName: String) {
         repo.renameDrone(droneId, newName)
+        refreshDrone()
     }
 
     fun onSetBase(baseCity: String) {
@@ -103,6 +114,7 @@ class DroneDetailViewModel @AssistedInject constructor(
         retryCount = 0
         weatherJob?.cancel()
         loadWeather(forceNetwork = false)
+        refreshDrone()
     }
 
     fun onCollectData() {
@@ -113,42 +125,52 @@ class DroneDetailViewModel @AssistedInject constructor(
             else -> false
         }
         repo.collectData(droneId, isWindy)
+        refreshDrone()
     }
 
     fun onTransmitData() {
         repo.transmitData(droneId)
+        refreshDrone()
     }
 
     fun onHibernate() {
         repo.hibernate(droneId)
+        refreshDrone()
     }
 
     fun onReset() {
         repo.resetDrone(droneId)
+        refreshDrone()
     }
 
     fun onStartMission(durationSeconds: Int) {
         repo.startMission(id = droneId, durationSeconds = durationSeconds)
+        refreshDrone()
     }
 
     fun onUpgradeBattery() {
         repo.upgradeBattery(droneId)
+        refreshDrone()
     }
 
     fun onUpgradeCargo() {
         repo.upgradeCargo(droneId)
+        refreshDrone()
     }
 
     fun onUpgradeCooling() {
         repo.upgradeCooling(droneId)
+        refreshDrone()
     }
 
     fun onToggleFavorite() {
         repo.toggleFavorite(droneId)
+        refreshDrone()
     }
 
     fun onDelete() {
         repo.deleteDrone(droneId)
+        refreshDrone()
     }
 
     private fun loadWeather(forceNetwork: Boolean) {

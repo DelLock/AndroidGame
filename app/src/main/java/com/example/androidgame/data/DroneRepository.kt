@@ -1,10 +1,15 @@
 package com.example.androidgame.data
 
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.room3.withWriteTransaction
 import com.example.androidgame.data.legacy.LegacyPrefsImporter
 import com.example.androidgame.data.legacy.START_CREDITS
 import com.example.androidgame.data.local.DroneDatabase
+import com.example.androidgame.data.local.DroneEntity
 import com.example.androidgame.data.local.PlayerEntity
 import com.example.androidgame.data.local.toDomain
 import com.example.androidgame.data.local.toEntity
@@ -20,11 +25,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,9 +34,8 @@ import kotlin.time.Duration.Companion.seconds
 
 private const val TAG = "DroneRepository"
 
-sealed interface MissionEvent {
-    data class Completed(val droneName: String, val reward: Int, val cargoGain: Int) : MissionEvent
-    data class Storm(val droneName: String) : MissionEvent
+fun interface MissionEventListener {
+    fun onMissionEvent(droneName: String, reward: Int, cargoGain: Int, isStorm: Boolean)
 }
 
 @Singleton
@@ -50,14 +49,20 @@ class DroneRepository @Inject constructor(
     private val playerDao = db.playerDao()
     private val weatherDao = db.weatherCacheDao()
 
-    private val _missionEvents = MutableSharedFlow<MissionEvent>(extraBufferCapacity = 16)
-    val missionEvents: SharedFlow<MissionEvent> = _missionEvents.asSharedFlow()
+    var drones: List<Drone> by mutableStateOf(emptyList())
+        private set
+
+    var credits: Int by mutableIntStateOf(START_CREDITS)
+        private set
+
+    var missionEventListener: MissionEventListener? = null
 
     init {
         scope.launch {
             try {
                 seedIfNeeded()
                 weatherRepo.loadInitialCache()
+                refreshData()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -76,26 +81,21 @@ class DroneRepository @Inject constructor(
         }
     }
 
-    fun observeSearch(query: DroneListQuery): Flow<List<Drone>> {
-        return droneDao.observeSearch(
+    suspend fun searchDrones(query: DroneListQuery): List<Drone> {
+        return droneDao.search(
             query = query.search.trim().lowercase(),
             status = query.status?.name.orEmpty(),
             onlyFavorites = query.onlyFavorites,
             sort = query.sort.name,
-        ).map { list -> list.map { it.toDomain() } }
-    }
-
-    fun observeDrone(id: Int): Flow<Drone?> {
-        return droneDao.observeById(id).map { it?.toDomain() }
-    }
-
-    fun observeCredits(): Flow<Int> {
-        return playerDao.observeCredits().map { it ?: START_CREDITS }
+        ).map { it.toDomain() }
     }
 
     suspend fun drone(id: Int): Drone? = droneDao.byId(id)?.toDomain()
 
-    suspend fun credits(): Int = playerDao.credits() ?: START_CREDITS
+    private suspend fun refreshData() {
+        drones = droneDao.all().map { it.toDomain() }
+        credits = playerDao.credits() ?: START_CREDITS
+    }
 
     private suspend fun seedIfNeeded() {
         if (playerDao.credits() != null) return
@@ -115,10 +115,10 @@ class DroneRepository @Inject constructor(
         }
     }
 
-    private fun write(onCommitted: () -> Unit = {}, action: suspend () -> Unit): Job = scope.launch {
+    private fun write(action: suspend () -> Unit): Job = scope.launch {
         try {
             db.withWriteTransaction { action() }
-            onCommitted()
+            refreshData()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -137,11 +137,11 @@ class DroneRepository @Inject constructor(
         if (activeMissionIds.isEmpty()) return
 
         val stormyCities = weatherRepo.getStormyCities()
-        val events = mutableListOf<MissionEvent>()
+        val pendingEvents = mutableListOf<Triple<String, Pair<Int, Int>, Boolean>>()
+        val updatedDrones = mutableListOf<Drone>()
 
         db.withWriteTransaction {
             var rewards = 0
-            val updated = mutableListOf<Drone>()
 
             for (id in activeMissionIds) {
                 val drone = droneDao.byId(id)?.toDomain() ?: continue
@@ -151,7 +151,7 @@ class DroneRepository @Inject constructor(
                 val updatedDrone = when {
                     isCityStormy && (drone.activeMissionDuration >= 30) &&
                         (newRemaining == (drone.activeMissionDuration / 2)) -> {
-                        events += MissionEvent.Storm(drone.name)
+                        pendingEvents.add(Triple(drone.name, Pair(0, 0), true))
                         drone.copy(
                             activeMissionDuration = 0,
                             activeMissionRemaining = 0,
@@ -167,7 +167,7 @@ class DroneRepository @Inject constructor(
                         val expGain = DroneGameEngine.expGain(drone.activeMissionDuration)
                         rewards += reward
                         val (totalMissions, newRankLevel) = DroneGameEngine.calculateRank(drone.missionsCompleted, expGain)
-                        events += MissionEvent.Completed(drone.name, reward, cargoGain)
+                        pendingEvents.add(Triple(drone.name, Pair(reward, cargoGain), false))
                         drone.copy(
                             activeMissionDuration = 0,
                             activeMissionRemaining = 0,
@@ -180,36 +180,72 @@ class DroneRepository @Inject constructor(
                     }
                     else -> drone.copy(activeMissionRemaining = newRemaining)
                 }
-                updated.add(updatedDrone)
+                updatedDrones.add(updatedDrone)
             }
-            droneDao.saveAll(updated.map { it.toEntity() })
+            droneDao.saveAll(updatedDrones.map { it.toEntity() })
             if (rewards > 0) playerDao.addCredits(rewards)
         }
 
-        events.forEach { event ->
-            _missionEvents.emit(event)
+        // Точечно обновляем список в памяти без полного чтения таблицы droneDao.all()
+        val updatedMap = updatedDrones.associateBy { it.id }
+        drones = drones.map { existing -> updatedMap[existing.id] ?: existing }
+        val currentCredits = playerDao.credits()
+        if (currentCredits != null) {
+            credits = currentCredits
+        }
+
+        for ((name, gains, isStorm) in pendingEvents) {
+            missionEventListener?.onMissionEvent(name, gains.first, gains.second, isStorm)
         }
     }
 
     fun addDrone(customName: String? = null): Job = write {
-        val nextId = droneDao.maxId() + 1
-        val name = customName?.trim()?.ifEmpty { null } ?: "Дрон X-%02d".format(nextId)
-        droneDao.save(Drone(id = nextId, name = name).toEntity())
+        val tempEntity = DroneEntity(
+            id = 0,
+            name = customName?.trim()?.ifEmpty { null } ?: "TEMP_NAME",
+            nameLower = (customName?.trim()?.ifEmpty { null } ?: "temp_name").lowercase(),
+            baseCity = "Москва",
+            rankLevel = 1,
+            battery = 100,
+            maxBattery = 100,
+            cargo = 0,
+            maxCargo = 100,
+            temperature = 20,
+            heatRate = 15,
+            missionsCompleted = 0,
+            activeMissionDuration = 0,
+            activeMissionRemaining = 0,
+            missionIsStormy = false,
+            status = Drone.Status.NORMAL.name,
+        )
+        val newId = droneDao.insert(tempEntity).toInt()
+        val finalName = customName?.trim()?.ifEmpty { null } ?: "Дрон X-%02d".format(newId)
+        droneDao.save(tempEntity.copy(id = newId, name = finalName, nameLower = finalName.lowercase()))
     }
 
     fun addDrones(count: Int): Job = write {
-        val startId = droneDao.maxId() + 1
         val list = List(count) { i ->
-            val id = startId + i
-            Drone(
-                id = id,
-                name = if (i % 2 == 0) "Разведчик R-%02d".format(id) else "Патрульный P-%02d".format(id),
-                battery = (20..100).random(),
+            val nameStr = if (i % 2 == 0) "Разведчик R-%02d".format(i + 1) else "Патрульный P-%02d".format(i + 1)
+            DroneEntity(
+                id = 0,
+                name = nameStr,
+                nameLower = nameStr.lowercase(),
+                baseCity = "Москва",
                 rankLevel = (1..5).random(),
+                battery = (20..100).random(),
+                maxBattery = 100,
+                cargo = 0,
+                maxCargo = 100,
                 temperature = if (i % 5 == 0) 85 else 25,
+                heatRate = 15,
+                missionsCompleted = 0,
+                activeMissionDuration = 0,
+                activeMissionRemaining = 0,
+                missionIsStormy = false,
+                status = Drone.Status.NORMAL.name,
             )
         }
-        droneDao.saveAll(list.map { it.toEntity() })
+        droneDao.insertAll(list)
     }
 
     fun deleteDrone(id: Int): Job = write {
@@ -217,9 +253,8 @@ class DroneRepository @Inject constructor(
     }
 
     fun restoreDrone(drone: Drone): Job = write {
-        // Восстанавливаем с ИСХОДНЫМ ID, а не новым
-        // Иначе старый ID переиспользуется для нового дрона
-        droneDao.save(drone.toEntity())
+        // Восстановление создает сущность с id = 0, Room AUTOINCREMENT выдает ей новый уникальный ID
+        droneDao.insert(drone.copy(id = 0).toEntity())
     }
 
     fun toggleFavorite(id: Int): Job = modify(id) { current ->
@@ -238,65 +273,85 @@ class DroneRepository @Inject constructor(
         return modify(id) { current -> current.copy(name = name) }
     }
 
-    fun collectData(id: Int, isWindy: Boolean = false): Job = modify(id) { current ->
+    fun collectData(id: Int, isWindy: Boolean = false): Job = write {
+        val current = droneDao.byId(id)?.toDomain() ?: return@write
+        if (!current.canCollectData) return@write
         val cost = if (isWindy) WINDY_COLLECT_COST else NORMAL_COLLECT_COST
-        if (current.battery < cost || current.cargo >= current.maxCargo || current.temperature >= 80) {
-            null
-        } else {
-            current.copy(
-                battery = (current.battery - cost).coerceAtLeast(0),
-                cargo = (current.cargo + 15).coerceAtMost(current.maxCargo),
-                temperature = (current.temperature + current.heatRate).coerceAtMost(100),
-            )
-        }
+        val updated = current.copy(
+            battery = (current.battery - cost).coerceAtLeast(0),
+            cargo = (current.cargo + 15).coerceAtMost(current.maxCargo),
+            temperature = (current.temperature + current.heatRate).coerceAtMost(100),
+        )
+        droneDao.save(updated.toEntity())
     }
 
     fun transmitData(id: Int): Job = write {
         val current = droneDao.byId(id)?.toDomain() ?: return@write
+        if (!current.canTransmitData) return@write
         val reward = current.cargo / 2
         if (reward <= 0) return@write
-        droneDao.save(current.copy(cargo = 0, battery = (current.battery + 10).coerceAtMost(current.maxBattery), temperature = (current.temperature - 15).coerceAtLeast(20)).toEntity())
+        val updated = current.copy(
+            cargo = 0,
+            temperature = (current.temperature - 15).coerceAtLeast(20),
+        )
+        droneDao.save(updated.toEntity())
         playerDao.addCredits(reward)
     }
 
-    fun hibernate(id: Int): Job = modify(id) { current ->
-        current.copy(battery = current.maxBattery, temperature = 20)
+    fun hibernate(id: Int): Job = write {
+        val current = droneDao.byId(id)?.toDomain() ?: return@write
+        if (!current.canHibernate) return@write
+        droneDao.save(current.copy(battery = current.maxBattery, temperature = 20).toEntity())
     }
 
-    fun resetDrone(id: Int): Job = modify(id) { current ->
-        current.copy(battery = current.maxBattery, cargo = 0, temperature = 20)
+    fun resetDrone(id: Int): Job = write {
+        val current = droneDao.byId(id)?.toDomain() ?: return@write
+        val reset = Drone(
+            id = current.id,
+            name = current.name,
+            baseCity = current.baseCity,
+            isFavorite = current.isFavorite,
+        )
+        droneDao.save(reset.toEntity())
     }
 
     fun hibernateAll(): Job = write {
         val all = droneDao.all().map { it.toDomain() }
-        val updated = all.map { it.copy(battery = it.maxBattery, temperature = 20) }
-        droneDao.saveAll(updated.map { it.toEntity() })
+        val updated = all.filter { it.canHibernate }.map { it.copy(battery = it.maxBattery, temperature = 20) }
+        if (updated.isNotEmpty()) {
+            droneDao.saveAll(updated.map { it.toEntity() })
+        }
     }
 
     fun transmitAll(): Job = write {
         val all = droneDao.all().map { it.toDomain() }
         var totalReward = 0
-        val updated = all.map { drone ->
-            val reward = drone.cargo / 2
-            if (reward > 0) {
-                totalReward += reward
-                drone.copy(cargo = 0, battery = (drone.battery + 10).coerceAtMost(drone.maxBattery), temperature = (drone.temperature - 15).coerceAtLeast(20))
-            } else {
-                drone
+        val updated = mutableListOf<Drone>()
+        for (drone in all) {
+            if (drone.canTransmitData) {
+                val reward = drone.cargo / 2
+                if (reward > 0) {
+                    totalReward += reward
+                    updated.add(drone.copy(cargo = 0, temperature = (drone.temperature - 15).coerceAtLeast(20)))
+                }
             }
         }
-        droneDao.saveAll(updated.map { it.toEntity() })
+        if (updated.isNotEmpty()) {
+            droneDao.saveAll(updated.map { it.toEntity() })
+        }
         if (totalReward > 0) playerDao.addCredits(totalReward)
     }
 
     fun startMission(id: Int, durationSeconds: Int): Job = write {
         val current = droneDao.byId(id)?.toDomain() ?: return@write
-        val cost = current.missionLaunchCost(durationSeconds)
         val money = playerDao.credits() ?: 0
-        if (money < cost || current.status != Drone.Status.NORMAL) return@write
+        if (!current.canStartMission(durationSeconds, money)) return@write
+        val cost = current.missionLaunchCost(durationSeconds)
+        val batteryCost = DroneGameEngine.batteryCostForMission(durationSeconds)
         playerDao.addCredits(-cost)
         droneDao.save(
             current.copy(
+                battery = (current.battery - batteryCost).coerceAtLeast(0),
                 activeMissionDuration = durationSeconds,
                 activeMissionRemaining = durationSeconds,
                 missionIsStormy = weatherRepo.isStormNow(current.baseCity),

@@ -16,7 +16,7 @@ import org.junit.runner.RunWith
 
 /**
  * Проверки базы на устройстве: фильтрация и сортировка выполняются в SQL на списке из 40 дронов,
- * составное действие откатывается целиком, данные переживают повторное открытие базы.
+ * составное действие откатывается целиком, генерация ID уникальна, данные переживают повторное открытие базы.
  */
 @RunWith(AndroidJUnit4::class)
 class DroneDatabaseTest {
@@ -74,6 +74,26 @@ class DroneDatabaseTest {
         assertEquals(byBattery.sortedDescending(), byBattery)
         val byName = db.droneDao().search("", "", false, "NAME").map { it.nameLower }
         assertEquals(byName.sorted(), byName)
+    }
+
+    @Test
+    fun insert_generatesUniqueAutoincrementId_andDoesNotOverwriteDeletedId() = runBlocking {
+        val drone1 = Drone(id = 0, name = "Дрон A").toEntity()
+        val drone2 = Drone(id = 0, name = "Дрон B").toEntity()
+
+        val id1 = db.droneDao().insert(drone1).toInt()
+        val id2 = db.droneDao().insert(drone2).toInt()
+
+        assertTrue(id1 > 0)
+        assertTrue(id2 > id1)
+
+        db.droneDao().delete(id1)
+
+        val drone3 = Drone(id = 0, name = "Дрон C").toEntity()
+        val id3 = db.droneDao().insert(drone3).toInt()
+
+        assertTrue(id3 > id2)
+        assertEquals(2, db.droneDao().all().size)
     }
 
     @Test

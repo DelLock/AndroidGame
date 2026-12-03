@@ -7,15 +7,17 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.androidgame.data.DroneRepository
-import com.example.androidgame.data.MissionEvent
+import com.example.androidgame.data.MissionEventListener
 import com.example.androidgame.data.WeatherRepository
 import com.example.androidgame.domain.model.Drone
+import com.example.androidgame.domain.model.DroneGameEngine
 import com.example.androidgame.domain.model.DroneListQuery
 import com.example.androidgame.domain.model.DroneSort
 import com.example.androidgame.util.SoundManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.seconds
@@ -53,6 +55,8 @@ class DroneListViewModel @Inject constructor(
     private var missionNoticeMessage by mutableStateOf<String?>(null)
 
     private var undoJob: Job? = null
+    private var searchJob: Job? = null
+    private var repoDrones by mutableStateOf<List<Drone>>(emptyList())
 
     private val currentQuery: DroneListQuery
         get() = DroneListQuery(
@@ -65,7 +69,7 @@ class DroneListViewModel @Inject constructor(
     val uiState: DroneListUiState
         get() = DroneListUiState(
             drones = repoDrones,
-            credits = repoCredits,
+            credits = repo.credits,
             searchQuery = searchQuery,
             selectedFilter = selectedFilter,
             sort = sort,
@@ -77,26 +81,28 @@ class DroneListViewModel @Inject constructor(
             isLoading = false,
         )
 
-    private var repoDrones by mutableStateOf<List<Drone>>(emptyList())
-    private var repoCredits by mutableIntStateOf(300)
-
     init {
-        viewModelScope.launch {
-            repo.observeCredits().collect { repoCredits = it }
-        }
-        viewModelScope.launch {
-            repo.missionEvents.collect { event ->
-                when (event) {
-                    is MissionEvent.Completed -> {
-                        missionNoticeMessage = "Миссия «${event.droneName}» завершена! Награда +${event.reward}⚡, данные +${event.cargoGain}%."
-                    }
-                    is MissionEvent.Storm -> {
-                        missionNoticeMessage = "⚠️ Дрон «${event.droneName}» попал в шторм! Связь потеряна, полёт сорван."
-                    }
-                }
+        repo.missionEventListener = MissionEventListener { droneName, reward, cargoGain, isStorm ->
+            missionNoticeMessage = if (isStorm) {
+                DroneGameEngine.formatStormNotice(droneName)
+            } else {
+                "Миссия «$droneName» завершена! Награда +${reward}⚡, данные +${cargoGain}%."
             }
         }
         updateQueryObserver()
+        viewModelScope.launch {
+            while (isActive) {
+                delay(1.seconds)
+                if (repo.drones.any { it.activeMissionRemaining > 0 }) {
+                    updateQueryObserver()
+                }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        repo.missionEventListener = null
     }
 
     fun onSearchQueryChange(newQuery: String) {
@@ -121,10 +127,12 @@ class DroneListViewModel @Inject constructor(
 
     fun onToggleFavorite(id: Int) {
         repo.toggleFavorite(id)
+        updateQueryObserver()
     }
 
     fun onAddDrone(name: String? = null) {
         repo.addDrone(name)
+        updateQueryObserver()
     }
 
     fun onDeleteDrone(id: Int) {
@@ -134,6 +142,7 @@ class DroneListViewModel @Inject constructor(
                 lastDeletedDrone = droneToDelete
                 repo.deleteDrone(id)
                 startUndoTimer()
+                updateQueryObserver()
             }
         }
     }
@@ -144,6 +153,7 @@ class DroneListViewModel @Inject constructor(
         undoTimerSeconds = 0
         undoJob?.cancel()
         repo.restoreDrone(target)
+        updateQueryObserver()
     }
 
     fun onDismissMissionNotice() {
@@ -152,18 +162,18 @@ class DroneListViewModel @Inject constructor(
 
     fun onHibernateAll() {
         repo.hibernateAll()
+        updateQueryObserver()
     }
 
     fun onTransmitAll() {
         repo.transmitAll()
+        updateQueryObserver()
     }
-
-    private var searchJob: Job? = null
 
     private fun updateQueryObserver() {
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
-            repo.observeSearch(currentQuery).collect { repoDrones = it }
+            repoDrones = repo.searchDrones(currentQuery)
         }
     }
 
