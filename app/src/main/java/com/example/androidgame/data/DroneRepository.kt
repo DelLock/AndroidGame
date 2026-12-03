@@ -133,50 +133,54 @@ class DroneRepository @Inject constructor(
     }
 
     private suspend fun tickMissions() {
-        val activeMissions = droneDao.onMission()
-        if (activeMissions.isEmpty()) return
+        val activeMissionIds = droneDao.onMissionIds()
+        if (activeMissionIds.isEmpty()) return
 
         val stormyCities = weatherRepo.getStormyCities()
         val events = mutableListOf<MissionEvent>()
 
         db.withWriteTransaction {
-            val active = activeMissions.map { it.toDomain() }
             var rewards = 0
-            val updated = active.map { drone ->
+            val updated = mutableListOf<Drone>()
+
+            for (id in activeMissionIds) {
+                val drone = droneDao.byId(id)?.toDomain() ?: continue
                 val newRemaining = drone.activeMissionRemaining - 1
                 val isCityStormy = drone.missionIsStormy || baseFor(drone.baseCity).city in stormyCities
 
-                if (isCityStormy && (drone.activeMissionDuration >= 30) &&
-                    (newRemaining == (drone.activeMissionDuration / 2))
-                ) {
-                    events += MissionEvent.Storm(drone.name)
-                    drone.copy(
-                        activeMissionDuration = 0,
-                        activeMissionRemaining = 0,
-                        missionIsStormy = false,
-                        cargo = 0,
-                        battery = 0,
-                        temperature = 90,
-                    )
-                } else if (newRemaining <= 0) {
-                    val reward = DroneGameEngine.missionReward(drone.activeMissionDuration)
-                    val cargoGain = DroneGameEngine.cargoGain(drone.activeMissionDuration)
-                    val expGain = DroneGameEngine.expGain(drone.activeMissionDuration)
-                    rewards += reward
-                    val (totalMissions, newRankLevel) = DroneGameEngine.calculateRank(drone.missionsCompleted, expGain)
-                    events += MissionEvent.Completed(drone.name, reward, cargoGain)
-                    drone.copy(
-                        activeMissionDuration = 0,
-                        activeMissionRemaining = 0,
-                        missionIsStormy = false,
-                        missionsCompleted = totalMissions,
-                        rankLevel = newRankLevel,
-                        cargo = (drone.cargo + cargoGain).coerceAtMost(drone.maxCargo),
-                        temperature = (drone.temperature + 10).coerceAtMost(100),
-                    )
-                } else {
-                    drone.copy(activeMissionRemaining = newRemaining)
+                val updatedDrone = when {
+                    isCityStormy && (drone.activeMissionDuration >= 30) &&
+                        (newRemaining == (drone.activeMissionDuration / 2)) -> {
+                        events += MissionEvent.Storm(drone.name)
+                        drone.copy(
+                            activeMissionDuration = 0,
+                            activeMissionRemaining = 0,
+                            missionIsStormy = false,
+                            cargo = 0,
+                            battery = 0,
+                            temperature = 90,
+                        )
+                    }
+                    newRemaining <= 0 -> {
+                        val reward = DroneGameEngine.missionReward(drone.activeMissionDuration)
+                        val cargoGain = DroneGameEngine.cargoGain(drone.activeMissionDuration)
+                        val expGain = DroneGameEngine.expGain(drone.activeMissionDuration)
+                        rewards += reward
+                        val (totalMissions, newRankLevel) = DroneGameEngine.calculateRank(drone.missionsCompleted, expGain)
+                        events += MissionEvent.Completed(drone.name, reward, cargoGain)
+                        drone.copy(
+                            activeMissionDuration = 0,
+                            activeMissionRemaining = 0,
+                            missionIsStormy = false,
+                            missionsCompleted = totalMissions,
+                            rankLevel = newRankLevel,
+                            cargo = (drone.cargo + cargoGain).coerceAtMost(drone.maxCargo),
+                            temperature = (drone.temperature + 10).coerceAtMost(100),
+                        )
+                    }
+                    else -> drone.copy(activeMissionRemaining = newRemaining)
                 }
+                updated.add(updatedDrone)
             }
             droneDao.saveAll(updated.map { it.toEntity() })
             if (rewards > 0) playerDao.addCredits(rewards)
@@ -213,8 +217,9 @@ class DroneRepository @Inject constructor(
     }
 
     fun restoreDrone(drone: Drone): Job = write {
-        val nextId = droneDao.maxId() + 1
-        droneDao.save(drone.copy(id = nextId).toEntity())
+        // Восстанавливаем с ИСХОДНЫМ ID, а не новым
+        // Иначе старый ID переиспользуется для нового дрона
+        droneDao.save(drone.toEntity())
     }
 
     fun toggleFavorite(id: Int): Job = modify(id) { current ->

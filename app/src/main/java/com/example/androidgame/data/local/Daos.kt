@@ -1,15 +1,13 @@
 package com.example.androidgame.data.local
 
 import androidx.room3.Dao
+import androidx.room3.Insert
 import androidx.room3.Query
 import androidx.room3.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface DroneDao {
-
-    @Query("SELECT * FROM drones ORDER BY id")
-    fun observeAll(): Flow<List<DroneEntity>>
 
     @Query("SELECT * FROM drones ORDER BY id")
     suspend fun all(): List<DroneEntity>
@@ -20,8 +18,8 @@ interface DroneDao {
     @Query("SELECT * FROM drones WHERE id = :id")
     suspend fun byId(id: Int): DroneEntity?
 
-    @Query("SELECT * FROM drones WHERE activeMissionRemaining > 0 ORDER BY id")
-    suspend fun onMission(): List<DroneEntity>
+    @Query("SELECT id FROM drones WHERE activeMissionRemaining > 0 ORDER BY id")
+    suspend fun onMissionIds(): List<Int>
 
     @Query("SELECT COALESCE(MAX(id), 0) FROM drones")
     suspend fun maxId(): Int
@@ -67,6 +65,13 @@ interface DroneDao {
         onlyFavorites: Boolean,
         sort: String,
     ): List<DroneEntity>
+
+    /** Новый дрон: id = 0, номер выдаёт база (AUTOINCREMENT) и больше никогда его не повторит. */
+    @Insert
+    suspend fun insert(drone: DroneEntity)
+
+    @Insert
+    suspend fun insertAll(drones: List<DroneEntity>)
 
     @Upsert
     suspend fun save(drone: DroneEntity)
