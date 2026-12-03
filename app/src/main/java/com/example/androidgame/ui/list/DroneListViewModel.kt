@@ -17,7 +17,6 @@ import com.example.androidgame.util.SoundManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.seconds
@@ -67,19 +66,24 @@ class DroneListViewModel @Inject constructor(
         )
 
     val uiState: DroneListUiState
-        get() = DroneListUiState(
-            drones = repoDrones,
-            credits = repo.credits,
-            searchQuery = searchQuery,
-            selectedFilter = selectedFilter,
-            sort = sort,
-            onlyFavorites = onlyFavorites,
-            lastDeletedDroneName = lastDeletedDrone?.name,
-            undoTimerSeconds = undoTimerSeconds,
-            missionNoticeMessage = missionNoticeMessage,
-            isOnline = weatherRepo.isOnline,
-            isLoading = false,
-        )
+        get() {
+            // Синхронизируем изменения состояния активных миссий из памяти repo.drones без вызова SQL-запросов к базе данных
+            val activeMap = repo.drones.associateBy { it.id }
+            val currentDrones = repoDrones.map { existing -> activeMap[existing.id] ?: existing }
+            return DroneListUiState(
+                drones = currentDrones,
+                credits = repo.credits,
+                searchQuery = searchQuery,
+                selectedFilter = selectedFilter,
+                sort = sort,
+                onlyFavorites = onlyFavorites,
+                lastDeletedDroneName = lastDeletedDrone?.name,
+                undoTimerSeconds = undoTimerSeconds,
+                missionNoticeMessage = missionNoticeMessage,
+                isOnline = weatherRepo.isOnline,
+                isLoading = false,
+            )
+        }
 
     init {
         repo.missionEventListener = MissionEventListener { droneName, reward, cargoGain, isStorm ->
@@ -90,14 +94,6 @@ class DroneListViewModel @Inject constructor(
             }
         }
         updateQueryObserver()
-        viewModelScope.launch {
-            while (isActive) {
-                delay(1.seconds)
-                if (repo.drones.any { it.activeMissionRemaining > 0 }) {
-                    updateQueryObserver()
-                }
-            }
-        }
     }
 
     override fun onCleared() {
