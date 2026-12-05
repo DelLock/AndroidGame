@@ -66,6 +66,11 @@ class DroneListViewModel @Inject constructor(
             sort = sort,
         )
 
+    private val listMembershipKey: String
+        get() = repo.drones.joinToString(separator = ";") { d ->
+            "${d.id}:${d.status.name}:${d.isFavorite}:${d.name}"
+        }
+
     val uiState: DroneListUiState
         get() {
             val activeMap = repo.drones.associateBy { it.id }
@@ -94,8 +99,11 @@ class DroneListViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            snapshotFlow { Pair(repo.drones, currentQuery) }.collect {
-                repoDrones = repo.searchDrones(currentQuery)
+            snapshotFlow { listMembershipKey to currentQuery }.collect {
+                searchJob?.cancel()
+                searchJob = viewModelScope.launch {
+                    repoDrones = repo.searchDrones(currentQuery)
+                }
             }
         }
     }
@@ -107,46 +115,39 @@ class DroneListViewModel @Inject constructor(
 
     fun onSearchQueryChange(newQuery: String) {
         searchQuery = newQuery
-        updateQueryObserver()
     }
 
     fun onFilterChange(newFilter: DroneFilter) {
         selectedFilter = newFilter
-        updateQueryObserver()
     }
 
     fun onSortChange(newSort: DroneSort) {
         sort = newSort
-        updateQueryObserver()
     }
 
     fun onToggleFavoritesOnly() {
         onlyFavorites = !onlyFavorites
-        updateQueryObserver()
     }
 
     fun onToggleFavorite(id: Int) {
         viewModelScope.launch {
             repo.toggleFavorite(id)
-            updateQueryObserver()
         }
     }
 
     fun onAddDrone(name: String? = null) {
         viewModelScope.launch {
             repo.addDrone(name)
-            updateQueryObserver()
         }
     }
 
     fun onDeleteDrone(id: Int) {
         viewModelScope.launch {
-            val droneToDelete = repo.drone(id)
+            val droneToDelete = repo.drones.find { it.id == id } ?: repo.drone(id)
             if (droneToDelete != null) {
                 lastDeletedDrone = droneToDelete
                 repo.deleteDrone(id)
                 startUndoTimer()
-                updateQueryObserver()
             }
         }
     }
@@ -158,7 +159,6 @@ class DroneListViewModel @Inject constructor(
         undoJob?.cancel()
         viewModelScope.launch {
             repo.restoreDrone(target)
-            updateQueryObserver()
         }
     }
 
@@ -169,21 +169,12 @@ class DroneListViewModel @Inject constructor(
     fun onHibernateAll() {
         viewModelScope.launch {
             repo.hibernateAll()
-            updateQueryObserver()
         }
     }
 
     fun onTransmitAll() {
         viewModelScope.launch {
             repo.transmitAll()
-            updateQueryObserver()
-        }
-    }
-
-    private fun updateQueryObserver() {
-        searchJob?.cancel()
-        searchJob = viewModelScope.launch {
-            repoDrones = repo.searchDrones(currentQuery)
         }
     }
 
