@@ -76,18 +76,6 @@ class WeatherRepository @Inject constructor(
         .keys
         .toSet()
 
-    fun prefetchWeather(city: String) {
-        scope.launch {
-            try {
-                getOrFetchWeather(city, forceNetwork = false)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "Ошибка подгрузки погоды для города $city", e)
-            }
-        }
-    }
-
     suspend fun getOrFetchWeather(cityName: String, forceNetwork: Boolean): CurrentWeatherDto {
         val base = baseFor(cityName)
         val cached = cityWeatherCache[base.city]

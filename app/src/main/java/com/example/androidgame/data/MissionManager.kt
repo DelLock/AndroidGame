@@ -12,7 +12,6 @@ import javax.inject.Singleton
 
 class MissionEventResult(
     val updatedDrones: List<Drone>,
-    val addedCredits: Int,
     val events: List<Triple<String, Pair<Int, Int>, Boolean>>,
 )
 
@@ -81,6 +80,6 @@ class MissionManager @Inject constructor(
             if (rewards > 0) playerDao.addCredits(rewards)
         }
 
-        return MissionEventResult(updatedDrones, rewards, pendingEvents)
+        return MissionEventResult(updatedDrones, pendingEvents)
     }
 }

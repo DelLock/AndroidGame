@@ -13,5 +13,3 @@ class DroneNetworkException(
     val canRetry: Boolean,
     cause: Throwable? = null,
 ) : Exception(reason.userMessage, cause)
-
-class DroneNotFoundException : Exception()

@@ -76,9 +76,6 @@ interface WeatherCacheDao {
     @Query("SELECT * FROM weather_cache")
     suspend fun all(): List<WeatherCacheEntity>
 
-    @Query("SELECT * FROM weather_cache WHERE city = :city")
-    suspend fun byCity(city: String): WeatherCacheEntity?
-
     @Upsert
     suspend fun save(entry: WeatherCacheEntity)
 }
