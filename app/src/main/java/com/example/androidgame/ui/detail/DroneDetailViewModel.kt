@@ -17,6 +17,7 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 sealed interface WeatherState {
@@ -53,6 +54,7 @@ class DroneDetailViewModel @AssistedInject constructor(
     private var retryCount by mutableIntStateOf(0)
     private var seenRestoreCount by mutableIntStateOf(weatherRepo.networkRestoreCount)
     private var weatherJob: Job? = null
+    private var weatherLoadedForBase: String? = null
 
     private val usedRetries: Int
         get() = if (seenRestoreCount == weatherRepo.networkRestoreCount) retryCount else 0
@@ -66,9 +68,18 @@ class DroneDetailViewModel @AssistedInject constructor(
 
     init {
         viewModelScope.launch {
-            val drone = repo.drones.find { it.id == droneId } ?: repo.drone(droneId)
-            if (drone != null) {
-                loadWeather(forceNetwork = false)
+            var attempts = 0
+            while (attempts < 50) {
+                if (repo.isInitialized) {
+                    val drone = repo.drones.find { it.id == droneId } ?: repo.drone(droneId)
+                    if (drone != null) {
+                        loadWeather(forceNetwork = false)
+                        return@launch
+                    }
+                    return@launch
+                }
+                delay(50)
+                attempts++
             }
         }
     }
@@ -170,6 +181,7 @@ class DroneDetailViewModel @AssistedInject constructor(
             if (target == null) {
                 return@launch
             }
+            weatherLoadedForBase = target.baseCity
             try {
                 val telemetry = weatherRepo.fetchTelemetry(target, forceRefresh = forceNetwork)
                 weather = if (telemetry.isOnlineData) {

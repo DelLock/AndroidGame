@@ -74,7 +74,7 @@ class DroneListViewModel @Inject constructor(
     val uiState: DroneListUiState
         get() {
             val activeMap = repo.drones.associateBy { it.id }
-            val currentDrones = repoDrones.map { existing -> activeMap[existing.id] ?: existing }
+            val currentDrones = repoDrones.mapNotNull { activeMap[it.id] }
             return DroneListUiState(
                 drones = currentDrones,
                 credits = repo.credits,
