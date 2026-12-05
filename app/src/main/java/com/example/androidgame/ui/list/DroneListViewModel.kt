@@ -50,11 +50,8 @@ class DroneListViewModel @Inject constructor(
     private var sort by mutableStateOf(DroneSort.DEFAULT)
     private var onlyFavorites by mutableStateOf(false)
 
-    private var lastDeletedDrone by mutableStateOf<Drone?>(null)
-    private var undoTimerSeconds by mutableIntStateOf(0)
     private var missionNoticeMessage by mutableStateOf<String?>(null)
 
-    private var undoJob: Job? = null
     private var searchJob: Job? = null
     private var repoDrones by mutableStateOf<List<Drone>>(emptyList())
 
@@ -82,8 +79,8 @@ class DroneListViewModel @Inject constructor(
                 selectedFilter = selectedFilter,
                 sort = sort,
                 onlyFavorites = onlyFavorites,
-                lastDeletedDroneName = lastDeletedDrone?.name,
-                undoTimerSeconds = undoTimerSeconds,
+                lastDeletedDroneName = repo.lastDeletedDrone?.name,
+                undoTimerSeconds = repo.undoTimerSeconds,
                 missionNoticeMessage = missionNoticeMessage,
                 isOnline = weatherRepo.isOnline,
                 isLoading = !repo.isInitialized,
@@ -143,23 +140,12 @@ class DroneListViewModel @Inject constructor(
 
     fun onDeleteDrone(id: Int) {
         viewModelScope.launch {
-            val droneToDelete = repo.drones.find { it.id == id } ?: repo.drone(id)
-            if (droneToDelete != null) {
-                lastDeletedDrone = droneToDelete
-                repo.deleteDrone(id)
-                startUndoTimer()
-            }
+            repo.deleteDrone(id)
         }
     }
 
     fun onRestoreDeletedDrone() {
-        val target = lastDeletedDrone ?: return
-        lastDeletedDrone = null
-        undoTimerSeconds = 0
-        undoJob?.cancel()
-        viewModelScope.launch {
-            repo.restoreDrone(target)
-        }
+        repo.restoreDeletedDrone()
     }
 
     fun onDismissMissionNotice() {
@@ -175,18 +161,6 @@ class DroneListViewModel @Inject constructor(
     fun onTransmitAll() {
         viewModelScope.launch {
             repo.transmitAll()
-        }
-    }
-
-    private fun startUndoTimer() {
-        undoJob?.cancel()
-        undoTimerSeconds = 10
-        undoJob = viewModelScope.launch {
-            while (undoTimerSeconds > 0) {
-                delay(1.seconds)
-                undoTimerSeconds--
-            }
-            lastDeletedDrone = null
         }
     }
 }
