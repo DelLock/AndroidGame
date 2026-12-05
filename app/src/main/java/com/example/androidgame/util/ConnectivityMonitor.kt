@@ -44,7 +44,7 @@ class ConnectivityMonitor @Inject constructor(
 
     fun unregister() {
         if (!registered) return
-        cm.unregisterNetworkCallback(callback)
+        runCatching { cm.unregisterNetworkCallback(callback) }
         registered = false
     }
 

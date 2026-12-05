@@ -20,8 +20,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import retrofit2.HttpException
 import java.io.IOException
@@ -104,6 +106,7 @@ class WeatherRepository @Inject constructor(
         } finally {
             if (request.waiters.decrementAndGet() == 0) {
                 inFlight.remove(base.city, request)
+                request.deferred.cancel()
             }
         }
     }
@@ -125,11 +128,9 @@ class WeatherRepository @Inject constructor(
         val dto = response.currentWeather
         val cached = CachedWeather(dto, timestamp = System.currentTimeMillis())
         cityWeatherCache[base.city] = cached
-        scope.launch {
+        withContext(NonCancellable) {
             try {
                 weatherDao.save(cached.toEntity(base.city))
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Не удалось сохранить кэш погоды для ${base.city}", e)
             }

@@ -37,6 +37,10 @@ fun interface MissionEventListener {
     fun onMissionEvent(droneName: String, reward: Int, cargoGain: Int, isStorm: Boolean)
 }
 
+fun interface DronesChangedListener {
+    fun onDronesChanged()
+}
+
 @Singleton
 class DroneRepository @Inject constructor(
     private val db: DroneDatabase,
@@ -67,6 +71,7 @@ class DroneRepository @Inject constructor(
     private var undoJob: Job? = null
 
     var missionEventListener: MissionEventListener? = null
+    var dronesChangedListener: DronesChangedListener? = null
 
     init {
         scope.launch {
@@ -108,6 +113,7 @@ class DroneRepository @Inject constructor(
     private suspend fun refreshData() {
         drones = droneDao.all().map { it.toDomain() }
         credits = playerDao.credits() ?: START_CREDITS
+        dronesChangedListener?.onDronesChanged()
     }
 
     private suspend fun seedIfNeeded() {
@@ -128,14 +134,16 @@ class DroneRepository @Inject constructor(
         }
     }
 
-    private suspend fun write(action: suspend () -> Unit) {
-        try {
+    private suspend fun write(action: suspend () -> Unit): Boolean {
+        return try {
             db.withWriteTransaction { action() }
             refreshData()
+            true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Транзакция откатана, изменения не сохранены", e)
+            false
         }
     }
 
@@ -158,6 +166,9 @@ class DroneRepository @Inject constructor(
 
         for ((name, gains, isStorm) in result.events) {
             missionEventListener?.onMissionEvent(name, gains.first, gains.second, isStorm)
+        }
+        if (result.events.isNotEmpty()) {
+            dronesChangedListener?.onDronesChanged()
         }
     }
 
@@ -197,12 +208,18 @@ class DroneRepository @Inject constructor(
 
     suspend fun deleteDrone(id: Int) {
         val target = droneDao.byId(id)?.toDomain()
-        write {
+        val deleted = write {
             droneDao.delete(id)
         }
-        if (target != null) {
+        if (deleted && target != null) {
             lastDeletedDrone = target
             startUndoTimer()
+        }
+    }
+
+    fun deleteDroneAsync(id: Int) {
+        scope.launch {
+            deleteDrone(id)
         }
     }
 
@@ -265,7 +282,6 @@ class DroneRepository @Inject constructor(
         modify(id) { current ->
             if (current.status == Drone.Status.ON_MISSION) return@modify null
             val newBase = baseFor(cityName)
-            weatherRepo.prefetchWeather(newBase.city)
             current.copy(baseCity = newBase.city)
         }
     }

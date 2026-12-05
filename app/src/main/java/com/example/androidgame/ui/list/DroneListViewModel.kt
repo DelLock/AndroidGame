@@ -1,13 +1,12 @@
 package com.example.androidgame.ui.list
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.androidgame.data.DroneRepository
+import com.example.androidgame.data.DronesChangedListener
 import com.example.androidgame.data.MissionEventListener
 import com.example.androidgame.data.WeatherRepository
 import com.example.androidgame.domain.model.Drone
@@ -17,10 +16,8 @@ import com.example.androidgame.domain.model.DroneSort
 import com.example.androidgame.util.SoundManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import kotlin.time.Duration.Companion.seconds
 
 enum class DroneFilter { ALL, NORMAL, ON_MISSION, OVERHEATED, DEPLETED, FULL_CARGO }
 
@@ -63,15 +60,18 @@ class DroneListViewModel @Inject constructor(
             sort = sort,
         )
 
-    private val listMembershipKey: String
-        get() = repo.drones.joinToString(separator = ";") { d ->
-            "${d.id}:${d.status.name}:${d.isFavorite}:${d.name}"
-        }
-
     val uiState: DroneListUiState
         get() {
+            val query = currentQuery
+            val trimmedSearch = query.search.trim()
             val activeMap = repo.drones.associateBy { it.id }
-            val currentDrones = repoDrones.mapNotNull { activeMap[it.id] }
+            val currentDrones = repoDrones
+                .mapNotNull { activeMap[it.id] }
+                .filter { d ->
+                    (!query.onlyFavorites || d.isFavorite) &&
+                        (query.status == null || d.status == query.status) &&
+                        (trimmedSearch.isEmpty() || d.name.contains(trimmedSearch, ignoreCase = true))
+                }
             return DroneListUiState(
                 drones = currentDrones,
                 credits = repo.credits,
@@ -89,41 +89,57 @@ class DroneListViewModel @Inject constructor(
 
     init {
         repo.missionEventListener = MissionEventListener { droneName, reward, cargoGain, isStorm ->
-            missionNoticeMessage = if (isStorm) {
+            val nextNotice = if (isStorm) {
                 DroneGameEngine.formatStormNotice(droneName)
             } else {
                 "Миссия «$droneName» завершена! Награда +${reward}⚡, данные +${cargoGain}%."
             }
-        }
-        viewModelScope.launch {
-            snapshotFlow { listMembershipKey to currentQuery }.collect {
-                searchJob?.cancel()
-                searchJob = viewModelScope.launch {
-                    repoDrones = repo.searchDrones(currentQuery)
-                }
+            missionNoticeMessage = if (missionNoticeMessage == null) {
+                nextNotice
+            } else {
+                "${missionNoticeMessage}\n$nextNotice"
             }
+        }
+        repo.dronesChangedListener = DronesChangedListener {
+            scheduleSearch()
+        }
+        if (repo.isInitialized) {
+            scheduleSearch()
         }
     }
 
     override fun onCleared() {
         super.onCleared()
         repo.missionEventListener = null
+        repo.dronesChangedListener = null
+    }
+
+    private fun scheduleSearch() {
+        val query = currentQuery
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            repoDrones = repo.searchDrones(query)
+        }
     }
 
     fun onSearchQueryChange(newQuery: String) {
         searchQuery = newQuery
+        scheduleSearch()
     }
 
     fun onFilterChange(newFilter: DroneFilter) {
         selectedFilter = newFilter
+        scheduleSearch()
     }
 
     fun onSortChange(newSort: DroneSort) {
         sort = newSort
+        scheduleSearch()
     }
 
     fun onToggleFavoritesOnly() {
         onlyFavorites = !onlyFavorites
+        scheduleSearch()
     }
 
     fun onToggleFavorite(id: Int) {

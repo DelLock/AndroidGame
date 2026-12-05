@@ -332,7 +332,13 @@ private fun ContentBox(
                     fontWeight = FontWeight.Bold,
                 )
                 LinearProgressIndicator(
-                    progress = { 1f - (drone.activeMissionRemaining.toFloat() / drone.activeMissionDuration) },
+                    progress = {
+                        if (drone.activeMissionDuration > 0) {
+                            (1f - (drone.activeMissionRemaining.toFloat() / drone.activeMissionDuration)).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(8.dp)
@@ -345,13 +351,14 @@ private fun ContentBox(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            DetailMetricBar("Заряд батареи", drone.battery, "% (макс ${drone.maxBattery}%)", DroneColors.Cyan)
-            DetailMetricBar("Заполненность памяти", drone.cargo, "% (макс ${drone.maxCargo}%)", DroneColors.Pink)
+            DetailMetricBar("Заряд батареи", drone.battery, "% (макс ${drone.maxBattery}%)", DroneColors.Cyan, drone.maxBattery)
+            DetailMetricBar("Заполненность памяти", drone.cargo, "% (макс ${drone.maxCargo}%)", DroneColors.Pink, drone.maxCargo)
             DetailMetricBar(
                 "Температура ядра",
                 drone.temperature,
                 "°C (нагрев +${drone.heatRate}°C)",
                 if (drone.temperature >= 80) DroneColors.Danger else DroneColors.Good,
+                100,
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -848,7 +855,7 @@ private fun NotFoundBox(onBack: () -> Unit) {
 }
 
 @Composable
-fun DetailMetricBar(label: String, value: Int, unit: String, color: Color) {
+fun DetailMetricBar(label: String, value: Int, unit: String, color: Color, maxValue: Int = 100) {
     Column(modifier = Modifier.padding(vertical = 4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -859,7 +866,7 @@ fun DetailMetricBar(label: String, value: Int, unit: String, color: Color) {
         }
         Spacer(modifier = Modifier.height(4.dp))
         LinearProgressIndicator(
-            progress = { value / 100f },
+            progress = { if (maxValue > 0) (value / maxValue.toFloat()).coerceIn(0f, 1f) else 0f },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(8.dp)

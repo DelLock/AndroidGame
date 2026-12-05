@@ -36,6 +36,7 @@ class MissionManager @Inject constructor(
         db.withWriteTransaction {
             for (id in activeMissionIds) {
                 val drone = droneDao.byId(id)?.toDomain() ?: continue
+                if (drone.activeMissionRemaining <= 0) continue
                 val newRemaining = drone.activeMissionRemaining - 1
                 val isCityStormy = drone.missionIsStormy || baseFor(drone.baseCity).city in stormyCities
                 val midpoint = drone.activeMissionDuration / 2

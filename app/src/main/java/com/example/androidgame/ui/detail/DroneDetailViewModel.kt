@@ -54,7 +54,6 @@ class DroneDetailViewModel @AssistedInject constructor(
     private var retryCount by mutableIntStateOf(0)
     private var seenRestoreCount by mutableIntStateOf(weatherRepo.networkRestoreCount)
     private var weatherJob: Job? = null
-    private var weatherLoadedForBase: String? = null
 
     private val usedRetries: Int
         get() = if (seenRestoreCount == weatherRepo.networkRestoreCount) retryCount else 0
@@ -68,18 +67,12 @@ class DroneDetailViewModel @AssistedInject constructor(
 
     init {
         viewModelScope.launch {
-            var attempts = 0
-            while (attempts < 50) {
-                if (repo.isInitialized) {
-                    val drone = repo.drones.find { it.id == droneId } ?: repo.drone(droneId)
-                    if (drone != null) {
-                        loadWeather(forceNetwork = false)
-                        return@launch
-                    }
-                    return@launch
-                }
+            while (!repo.isInitialized) {
                 delay(50)
-                attempts++
+            }
+            val drone = repo.drones.find { it.id == droneId } ?: repo.drone(droneId)
+            if (drone != null) {
+                loadWeather(forceNetwork = false)
             }
         }
     }
@@ -169,19 +162,17 @@ class DroneDetailViewModel @AssistedInject constructor(
     }
 
     fun onDelete() {
-        viewModelScope.launch {
-            repo.deleteDrone(droneId)
-        }
+        repo.deleteDroneAsync(droneId)
     }
 
     private fun loadWeather(forceNetwork: Boolean) {
+        weatherJob?.cancel()
         weather = WeatherState.Loading
         weatherJob = viewModelScope.launch {
             val target = repo.drones.find { it.id == droneId } ?: repo.drone(droneId)
             if (target == null) {
                 return@launch
             }
-            weatherLoadedForBase = target.baseCity
             try {
                 val telemetry = weatherRepo.fetchTelemetry(target, forceRefresh = forceNetwork)
                 weather = if (telemetry.isOnlineData) {
