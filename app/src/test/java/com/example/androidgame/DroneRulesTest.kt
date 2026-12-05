@@ -13,7 +13,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-/** Быстрые тесты правил без Android: состояния дрона, награды, погода, разбор ответа сервера. */
 class DroneRulesTest {
 
     @Test

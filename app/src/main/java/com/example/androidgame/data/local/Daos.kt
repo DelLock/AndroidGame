@@ -17,6 +17,9 @@ interface DroneDao {
     @Query("SELECT id FROM drones WHERE activeMissionRemaining > 0 ORDER BY id")
     suspend fun onMissionIds(): List<Int>
 
+    @Query("SELECT COALESCE(MAX(id), 0) FROM drones")
+    suspend fun maxId(): Int
+
     @Query(
         """
         SELECT * FROM drones

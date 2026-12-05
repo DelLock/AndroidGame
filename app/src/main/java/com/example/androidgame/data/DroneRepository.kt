@@ -53,6 +53,9 @@ class DroneRepository @Inject constructor(
     var credits: Int by mutableIntStateOf(START_CREDITS)
         private set
 
+    var isInitialized by mutableStateOf(false)
+        private set
+
     var missionEventListener: MissionEventListener? = null
 
     init {
@@ -65,6 +68,8 @@ class DroneRepository @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Ошибка инициализации базы данных", e)
+            } finally {
+                isInitialized = true
             }
             while (isActive) {
                 delay(1.seconds)
@@ -201,21 +206,20 @@ class DroneRepository @Inject constructor(
     suspend fun addDrone(customName: String? = null) {
         write {
             val input = customName?.trim()?.ifEmpty { null }
-            if (input != null) {
-                droneDao.insert(Drone(id = 0, name = input).toEntity())
-            } else {
-                val tempEntity = Drone(id = 0, name = "TEMP").toEntity()
-                val newId = droneDao.insert(tempEntity).toInt()
-                val finalName = "Дрон X-%02d".format(newId)
-                droneDao.save(tempEntity.copy(id = newId, name = finalName, nameLower = finalName.lowercase()))
+            val name = input ?: run {
+                val nextNumber = droneDao.maxId() + 1
+                "Дрон X-%02d".format(nextNumber)
             }
+            droneDao.insert(Drone(id = 0, name = name).toEntity())
         }
     }
 
     suspend fun addDrones(count: Int) {
         write {
+            val currentMax = droneDao.maxId()
             val list = List(count) { i ->
-                val nameStr = if (i % 2 == 0) "Разведчик R-%02d".format(i + 1) else "Патрульный P-%02d".format(i + 1)
+                val number = currentMax + i + 1
+                val nameStr = if (i % 2 == 0) "Разведчик R-%02d".format(number) else "Патрульный P-%02d".format(number)
                 Drone(
                     id = 0,
                     name = nameStr,
@@ -241,8 +245,21 @@ class DroneRepository @Inject constructor(
 
     suspend fun restoreDrone(drone: Drone) {
         write {
-            droneDao.insert(drone.copy(id = 0).toEntity())
+            val existingNames = droneDao.all().map { it.name.lowercase() }.toSet()
+            val finalName = generateUniqueCopyName(drone.name, existingNames)
+            droneDao.insert(drone.copy(id = 0, name = finalName).toEntity())
         }
+    }
+
+    private fun generateUniqueCopyName(baseName: String, existingNames: Set<String>): String {
+        if (baseName.lowercase() !in existingNames) return baseName
+        var index = 2
+        var candidate = "$baseName (копия)"
+        while (candidate.lowercase() in existingNames) {
+            candidate = "$baseName (копия $index)"
+            index++
+        }
+        return candidate
     }
 
     suspend fun toggleFavorite(id: Int) {

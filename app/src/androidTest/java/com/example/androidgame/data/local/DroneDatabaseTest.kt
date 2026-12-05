@@ -14,10 +14,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * Проверки базы на устройстве: фильтрация и сортировка выполняются в SQL на списке из 40 дронов,
- * составное действие откатывается целиком, генерация ID уникальна, данные переживают повторное открытие базы.
- */
 @RunWith(AndroidJUnit4::class)
 class DroneDatabaseTest {
 

@@ -292,7 +292,6 @@ fun DroneListScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Сортировка и «избранные»: параметры уходят в SQL-запрос, список приходит от базы данных.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

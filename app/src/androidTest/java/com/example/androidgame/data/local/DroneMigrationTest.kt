@@ -13,11 +13,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * Обновление приложения: создаём базу ТОЧНО версии 1 (SQL из app/schemas/.../1.json), кладём
- * в неё данные пользователя и открываем её текущим кодом (версия 2). Room выполняет
- * автомиграцию 1 → 2; данные должны сохраниться, у нового поля — значение по умолчанию.
- */
 @RunWith(AndroidJUnit4::class)
 class DroneMigrationTest {
 
@@ -46,7 +41,6 @@ class DroneMigrationTest {
             assertEquals(777, db.playerDao().credits())
             assertEquals(1, db.weatherCacheDao().all().size)
 
-            // Новое поле работает.
             db.droneDao().save(drone!!.copy(isFavorite = true))
             assertFalse(db.droneDao().search("", "", true, "DEFAULT").isEmpty())
         } finally {

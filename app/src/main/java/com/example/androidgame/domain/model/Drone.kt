@@ -64,7 +64,8 @@ data class Drone(
 
     fun canStartMission(durationSeconds: Int, currentCredits: Int): Boolean {
         val cost = missionLaunchCost(durationSeconds)
-        return (status != Status.ON_MISSION) && (status != Status.OVERHEATED) && (battery >= 30) && (currentCredits >= cost)
+        val batteryCost = DroneGameEngine.batteryCostForMission(durationSeconds)
+        return (status != Status.ON_MISSION) && (status != Status.OVERHEATED) && (battery >= batteryCost) && (currentCredits >= cost)
     }
 
     enum class Status { NORMAL, ON_MISSION, OVERHEATED, DEPLETED, FULL_CARGO }

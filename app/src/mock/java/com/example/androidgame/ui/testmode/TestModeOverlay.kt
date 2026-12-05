@@ -45,7 +45,6 @@ class TestModeViewModel @Inject constructor(
     }
 }
 
-/** Панель тестового режима: что «ответит сервер» на следующие запросы погоды. */
 @Composable
 fun TestModeOverlay(modifier: Modifier = Modifier) {
     val viewModel: TestModeViewModel = hiltViewModel()

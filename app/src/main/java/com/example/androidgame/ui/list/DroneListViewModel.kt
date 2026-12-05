@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.androidgame.data.DroneRepository
@@ -80,7 +81,7 @@ class DroneListViewModel @Inject constructor(
                 undoTimerSeconds = undoTimerSeconds,
                 missionNoticeMessage = missionNoticeMessage,
                 isOnline = weatherRepo.isOnline,
-                isLoading = false,
+                isLoading = !repo.isInitialized,
             )
         }
 
@@ -92,7 +93,11 @@ class DroneListViewModel @Inject constructor(
                 "Миссия «$droneName» завершена! Награда +${reward}⚡, данные +${cargoGain}%."
             }
         }
-        updateQueryObserver()
+        viewModelScope.launch {
+            snapshotFlow { Pair(repo.drones, currentQuery) }.collect {
+                repoDrones = repo.searchDrones(currentQuery)
+            }
+        }
     }
 
     override fun onCleared() {

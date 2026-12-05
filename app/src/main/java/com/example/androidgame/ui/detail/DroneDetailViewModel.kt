@@ -17,10 +17,7 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.time.Duration.Companion.seconds
 
 sealed interface WeatherState {
     data object Loading : WeatherState
@@ -57,39 +54,20 @@ class DroneDetailViewModel @AssistedInject constructor(
     private var seenRestoreCount by mutableIntStateOf(weatherRepo.networkRestoreCount)
     private var weatherJob: Job? = null
 
-    private var currentDrone by mutableStateOf<Drone?>(null)
-    private var isDroneLoaded by mutableStateOf(false)
-
     private val usedRetries: Int
         get() = if (seenRestoreCount == weatherRepo.networkRestoreCount) retryCount else 0
 
     val uiState: DroneDetailUiState
         get() {
-            if (!isDroneLoaded) return DroneDetailUiState.Loading
-            val drone = currentDrone ?: return DroneDetailUiState.NotFound
+            if (!repo.isInitialized) return DroneDetailUiState.Loading
+            val drone = repo.drones.find { it.id == droneId } ?: return DroneDetailUiState.NotFound
             return DroneDetailUiState.Content(drone, applyRetryLimit(weather), repo.credits)
         }
 
     init {
-        refreshDrone()
-        loadWeather(forceNetwork = false)
         viewModelScope.launch {
-            while (isActive) {
-                delay(1.seconds)
-                if (currentDrone?.activeMissionRemaining?.let { it > 0 } == true) {
-                    refreshDrone()
-                }
-            }
-        }
-    }
-
-    private fun refreshDrone() {
-        viewModelScope.launch {
-            val drone = repo.drone(droneId)
-            isDroneLoaded = true
-            val previousBase = currentDrone?.baseCity
-            currentDrone = drone
-            if (drone != null && previousBase != drone.baseCity && weatherJob?.isActive != true) {
+            val drone = repo.drones.find { it.id == droneId } ?: repo.drone(droneId)
+            if (drone != null) {
                 loadWeather(forceNetwork = false)
             }
         }
@@ -105,19 +83,17 @@ class DroneDetailViewModel @AssistedInject constructor(
     fun onRename(newName: String) {
         viewModelScope.launch {
             repo.renameDrone(droneId, newName)
-            refreshDrone()
         }
     }
 
     fun onSetBase(baseCity: String) {
-        val drone = currentDrone ?: return
+        val drone = repo.drones.find { it.id == droneId } ?: return
         if (drone.status == Drone.Status.ON_MISSION) return
         viewModelScope.launch {
             repo.setDroneBase(droneId, baseCity)
             retryCount = 0
             weatherJob?.cancel()
             loadWeather(forceNetwork = false)
-            refreshDrone()
         }
     }
 
@@ -130,77 +106,67 @@ class DroneDetailViewModel @AssistedInject constructor(
         }
         viewModelScope.launch {
             repo.collectData(droneId, isWindy)
-            refreshDrone()
         }
     }
 
     fun onTransmitData() {
         viewModelScope.launch {
             repo.transmitData(droneId)
-            refreshDrone()
         }
     }
 
     fun onHibernate() {
         viewModelScope.launch {
             repo.hibernate(droneId)
-            refreshDrone()
         }
     }
 
     fun onReset() {
         viewModelScope.launch {
             repo.resetDrone(droneId)
-            refreshDrone()
         }
     }
 
     fun onStartMission(durationSeconds: Int) {
         viewModelScope.launch {
             repo.startMission(id = droneId, durationSeconds = durationSeconds)
-            refreshDrone()
         }
     }
 
     fun onUpgradeBattery() {
         viewModelScope.launch {
             repo.upgradeBattery(droneId)
-            refreshDrone()
         }
     }
 
     fun onUpgradeCargo() {
         viewModelScope.launch {
             repo.upgradeCargo(droneId)
-            refreshDrone()
         }
     }
 
     fun onUpgradeCooling() {
         viewModelScope.launch {
             repo.upgradeCooling(droneId)
-            refreshDrone()
         }
     }
 
     fun onToggleFavorite() {
         viewModelScope.launch {
             repo.toggleFavorite(droneId)
-            refreshDrone()
         }
     }
 
     fun onDelete() {
         viewModelScope.launch {
             repo.deleteDrone(droneId)
-            refreshDrone()
         }
     }
 
     private fun loadWeather(forceNetwork: Boolean) {
         weather = WeatherState.Loading
         weatherJob = viewModelScope.launch {
-            val target = currentDrone ?: repo.drone(droneId)
+            val target = repo.drones.find { it.id == droneId } ?: repo.drone(droneId)
             if (target == null) {
                 return@launch
             }

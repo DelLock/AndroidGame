@@ -10,11 +10,6 @@ import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
 
-/**
- * Разовый перенос данных из прежней версии приложения (SharedPreferences + JSON) в Room.
- * Нужен, чтобы при обновлении приложения поверх старой версии пользователь не потерял
- * флот и кредиты. После успешного переноса старое хранилище очищается.
- */
 @Singleton
 class LegacyPrefsImporter @Inject constructor(
     @Named("legacy_prefs") private val prefs: SharedPreferences,
@@ -26,7 +21,6 @@ class LegacyPrefsImporter @Inject constructor(
         val weather: Map<String, CachedWeather>,
     )
 
-    /** null — старых данных нет (чистая установка). Вызывать не из главного потока. */
     fun read(): LegacyState? {
         if (!prefs.contains(KEY_DRONES)) return null
         val dronesJson = prefs.getString(KEY_DRONES, null) ?: return null
@@ -55,7 +49,6 @@ class LegacyPrefsImporter @Inject constructor(
 
 const val START_CREDITS = 300
 
-/** Формат дрона в старом JSON. Значения по умолчанию — для записей, сохранённых ещё раньше. */
 @Serializable
 private data class LegacyDrone(
     val id: Int,

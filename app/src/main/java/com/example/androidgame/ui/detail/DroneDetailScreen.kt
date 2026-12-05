@@ -871,10 +871,6 @@ fun DetailMetricBar(label: String, value: Int, unit: String, color: Color) {
 }
 
 
-/**
- * Когда данные получены с сервера. Для сохранённых данных (без интернета) явно предупреждаем,
- * что они могут быть устаревшими, и показываем время последнего обновления.
- */
 @Composable
 private fun UpdatedAtLabel(telemetry: DroneTelemetry) {
     val time = telemetry.fetchedAt
