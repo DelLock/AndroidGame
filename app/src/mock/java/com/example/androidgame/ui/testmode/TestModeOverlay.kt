@@ -18,10 +18,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.example.androidgame.data.DroneRepository
 import com.example.androidgame.data.MockScenario
 import com.example.androidgame.data.MockServerController
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
@@ -31,7 +33,9 @@ class TestModeViewModel @Inject constructor(
 ) : ViewModel() {
 
     fun addManyDrones() {
-        repo.addDrones(30)
+        viewModelScope.launch {
+            repo.addDrones(30)
+        }
     }
 
     val scenario: MockScenario get() = controller.scenario

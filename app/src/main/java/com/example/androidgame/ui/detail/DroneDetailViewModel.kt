@@ -103,74 +103,98 @@ class DroneDetailViewModel @AssistedInject constructor(
     }
 
     fun onRename(newName: String) {
-        repo.renameDrone(droneId, newName)
-        refreshDrone()
+        viewModelScope.launch {
+            repo.renameDrone(droneId, newName)
+            refreshDrone()
+        }
     }
 
     fun onSetBase(baseCity: String) {
         val drone = currentDrone ?: return
         if (drone.status == Drone.Status.ON_MISSION) return
-        repo.setDroneBase(droneId, baseCity)
-        retryCount = 0
-        weatherJob?.cancel()
-        loadWeather(forceNetwork = false)
-        refreshDrone()
+        viewModelScope.launch {
+            repo.setDroneBase(droneId, baseCity)
+            retryCount = 0
+            weatherJob?.cancel()
+            loadWeather(forceNetwork = false)
+            refreshDrone()
+        }
     }
 
     fun onCollectData() {
         val content = uiState as? DroneDetailUiState.Content
         val isWindy = when (val ws = content?.weatherState) {
             is WeatherState.Loaded -> ws.telemetry.weather.isWindy
-            is WeatherState.Cached -> !ws.telemetry.isExpired && ws.telemetry.weather.isWindy
+            is WeatherState.Cached -> ws.telemetry.weather.isWindy
             else -> false
         }
-        repo.collectData(droneId, isWindy)
-        refreshDrone()
+        viewModelScope.launch {
+            repo.collectData(droneId, isWindy)
+            refreshDrone()
+        }
     }
 
     fun onTransmitData() {
-        repo.transmitData(droneId)
-        refreshDrone()
+        viewModelScope.launch {
+            repo.transmitData(droneId)
+            refreshDrone()
+        }
     }
 
     fun onHibernate() {
-        repo.hibernate(droneId)
-        refreshDrone()
+        viewModelScope.launch {
+            repo.hibernate(droneId)
+            refreshDrone()
+        }
     }
 
     fun onReset() {
-        repo.resetDrone(droneId)
-        refreshDrone()
+        viewModelScope.launch {
+            repo.resetDrone(droneId)
+            refreshDrone()
+        }
     }
 
     fun onStartMission(durationSeconds: Int) {
-        repo.startMission(id = droneId, durationSeconds = durationSeconds)
-        refreshDrone()
+        viewModelScope.launch {
+            repo.startMission(id = droneId, durationSeconds = durationSeconds)
+            refreshDrone()
+        }
     }
 
     fun onUpgradeBattery() {
-        repo.upgradeBattery(droneId)
-        refreshDrone()
+        viewModelScope.launch {
+            repo.upgradeBattery(droneId)
+            refreshDrone()
+        }
     }
 
     fun onUpgradeCargo() {
-        repo.upgradeCargo(droneId)
-        refreshDrone()
+        viewModelScope.launch {
+            repo.upgradeCargo(droneId)
+            refreshDrone()
+        }
     }
 
     fun onUpgradeCooling() {
-        repo.upgradeCooling(droneId)
-        refreshDrone()
+        viewModelScope.launch {
+            repo.upgradeCooling(droneId)
+            refreshDrone()
+        }
     }
 
     fun onToggleFavorite() {
-        repo.toggleFavorite(droneId)
-        refreshDrone()
+        viewModelScope.launch {
+            repo.toggleFavorite(droneId)
+            refreshDrone()
+        }
     }
 
     fun onDelete() {
-        repo.deleteDrone(droneId)
-        refreshDrone()
+        viewModelScope.launch {
+            repo.deleteDrone(droneId)
+            refreshDrone()
+        }
     }
 
     private fun loadWeather(forceNetwork: Boolean) {

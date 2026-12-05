@@ -67,7 +67,6 @@ class DroneListViewModel @Inject constructor(
 
     val uiState: DroneListUiState
         get() {
-            // Синхронизируем изменения состояния активных миссий из памяти repo.drones без вызова SQL-запросов к базе данных
             val activeMap = repo.drones.associateBy { it.id }
             val currentDrones = repoDrones.map { existing -> activeMap[existing.id] ?: existing }
             return DroneListUiState(
@@ -122,13 +121,17 @@ class DroneListViewModel @Inject constructor(
     }
 
     fun onToggleFavorite(id: Int) {
-        repo.toggleFavorite(id)
-        updateQueryObserver()
+        viewModelScope.launch {
+            repo.toggleFavorite(id)
+            updateQueryObserver()
+        }
     }
 
     fun onAddDrone(name: String? = null) {
-        repo.addDrone(name)
-        updateQueryObserver()
+        viewModelScope.launch {
+            repo.addDrone(name)
+            updateQueryObserver()
+        }
     }
 
     fun onDeleteDrone(id: Int) {
@@ -148,8 +151,10 @@ class DroneListViewModel @Inject constructor(
         lastDeletedDrone = null
         undoTimerSeconds = 0
         undoJob?.cancel()
-        repo.restoreDrone(target)
-        updateQueryObserver()
+        viewModelScope.launch {
+            repo.restoreDrone(target)
+            updateQueryObserver()
+        }
     }
 
     fun onDismissMissionNotice() {
@@ -157,13 +162,17 @@ class DroneListViewModel @Inject constructor(
     }
 
     fun onHibernateAll() {
-        repo.hibernateAll()
-        updateQueryObserver()
+        viewModelScope.launch {
+            repo.hibernateAll()
+            updateQueryObserver()
+        }
     }
 
     fun onTransmitAll() {
-        repo.transmitAll()
-        updateQueryObserver()
+        viewModelScope.launch {
+            repo.transmitAll()
+            updateQueryObserver()
+        }
     }
 
     private fun updateQueryObserver() {

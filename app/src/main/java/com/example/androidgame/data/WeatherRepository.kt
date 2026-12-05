@@ -25,6 +25,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.SerializationException
 import retrofit2.HttpException
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -44,11 +46,11 @@ class WeatherRepository @Inject constructor(
 
     val isOnline: Boolean get() = systemOnline && serverReachable
 
-    private val cityWeatherCache = mutableMapOf<String, CachedWeather>()
-    private val inFlight = mutableMapOf<String, WeatherRequest>()
+    private val cityWeatherCache = ConcurrentHashMap<String, CachedWeather>()
+    private val inFlight = ConcurrentHashMap<String, WeatherRequest>()
 
     private class WeatherRequest(val deferred: Deferred<CurrentWeatherDto>) {
-        var waiters = 0
+        val waiters = AtomicInteger(0)
     }
 
     suspend fun loadInitialCache() {
@@ -92,18 +94,16 @@ class WeatherRepository @Inject constructor(
             return cached.weather
         }
 
-        val request = inFlight[base.city]
-            ?: WeatherRequest(scope.async(start = CoroutineStart.LAZY) { loadFromNetwork(base) })
-                .also { inFlight[base.city] = it }
+        val request = inFlight.computeIfAbsent(base.city) {
+            WeatherRequest(scope.async(start = CoroutineStart.LAZY) { loadFromNetwork(base) })
+        }
 
-        request.waiters++
+        request.waiters.incrementAndGet()
         try {
             return request.deferred.await()
         } finally {
-            request.waiters--
-            if (request.waiters == 0) {
-                if (inFlight[base.city] === request) inFlight.remove(base.city)
-                request.deferred.cancel()
+            if (request.waiters.decrementAndGet() == 0) {
+                inFlight.remove(base.city, request)
             }
         }
     }
