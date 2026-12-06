@@ -3,6 +3,7 @@ package com.example.androidgame.data
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.room3.withWriteTransaction
@@ -65,7 +66,10 @@ class DroneRepository @Inject constructor(
     var isInitialized by mutableStateOf(false)
         private set
 
-    private val deletedStack = mutableListOf<Drone>()
+    var writeError: String? by mutableStateOf(null)
+        private set
+
+    private val deletedStack = mutableStateListOf<Drone>()
     val lastDeletedDrone: Drone? get() = deletedStack.lastOrNull()
 
     var undoTimerSeconds: Int by mutableIntStateOf(0)
@@ -100,6 +104,10 @@ class DroneRepository @Inject constructor(
                 }
             }
         }
+    }
+
+    fun clearWriteError() {
+        writeError = null
     }
 
     suspend fun searchDrones(query: DroneListQuery): List<Drone> {
@@ -138,17 +146,26 @@ class DroneRepository @Inject constructor(
 
     private suspend fun write(action: suspend () -> Unit): Boolean {
         return writeMutex.withLock {
-            try {
-                db.withWriteTransaction<Unit> {
+            writeError = null
+            val snapshot = try {
+                db.withWriteTransaction<Pair<List<Drone>, Int>> {
                     action()
-                    refreshDataInternal()
+                    droneDao.all().map { it.toDomain() } to (playerDao.credits() ?: START_CREDITS)
                 }
-                dronesChangedListener?.onDronesChanged()
-                true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Ошибка записи в базу данных", e)
+                writeError = "Не удалось сохранить данные в базу"
+                null
+            }
+
+            if (snapshot != null) {
+                drones = snapshot.first
+                credits = snapshot.second
+                dronesChangedListener?.onDronesChanged()
+                true
+            } else {
                 false
             }
         }
@@ -165,11 +182,18 @@ class DroneRepository @Inject constructor(
     private suspend fun tickMissions() {
         writeMutex.withLock {
             val result = missionManager.tickMissions() ?: return
-            refreshDataInternal()
-            dronesChangedListener?.onDronesChanged()
+            val updatedMap = result.updatedDrones.associateBy { it.id }
+            drones = drones.map { existing -> updatedMap[existing.id] ?: existing }
+            val currentCredits = playerDao.credits()
+            if (currentCredits != null) {
+                credits = currentCredits
+            }
 
             for ((name, gains, isStorm) in result.events) {
                 missionEventListener?.onMissionEvent(name, gains.first, gains.second, isStorm)
+            }
+            if (result.events.isNotEmpty()) {
+                dronesChangedListener?.onDronesChanged()
             }
         }
     }
@@ -226,15 +250,15 @@ class DroneRepository @Inject constructor(
     }
 
     fun restoreDeletedDrone() {
-        val target = deletedStack.lastOrNull() ?: return
+        val target = if (deletedStack.isNotEmpty()) deletedStack.removeAt(deletedStack.lastIndex) else return
         scope.launch {
             val restored = restoreDrone(target)
-            if (restored) {
-                deletedStack.removeLastOrNull()
-                if (deletedStack.isEmpty()) {
-                    undoTimerSeconds = 0
-                    undoJob?.cancel()
-                }
+            if (!restored) {
+                deletedStack.add(target)
+            }
+            if (deletedStack.isEmpty()) {
+                undoTimerSeconds = 0
+                undoJob?.cancel()
             }
         }
     }
