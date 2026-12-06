@@ -6,9 +6,9 @@ import androidx.room3.withWriteTransaction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.androidgame.data.DroneActionManager
-import com.example.androidgame.data.DroneBatchFactory
 import com.example.androidgame.data.MissionManager
 import com.example.androidgame.domain.model.Drone
+import com.example.androidgame.domain.model.createDroneBatch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -77,8 +77,8 @@ class DroneDatabaseTest {
 
     @Test
     fun add30Drones_exactlySixAreOverheated() = runBlocking {
-        val list = DroneBatchFactory.createBatch(30).map { it.toEntity() }
-        db.droneDao().saveAll(list)
+        val list = createDroneBatch(30).map { it.toEntity() }
+        db.droneDao().insertAll(list)
         val overheated = db.droneDao().search("", Drone.Status.OVERHEATED.name, false, "DEFAULT")
         assertEquals(6, overheated.size)
     }

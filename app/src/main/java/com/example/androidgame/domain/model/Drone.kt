@@ -95,3 +95,22 @@ fun startDrones(): List<Drone> = List(12) { i ->
         temperature = initialTemp,
     )
 }
+
+fun createDroneBatch(count: Int, startNumber: Int = 1): List<Drone> {
+    return List(count) { i ->
+        val number = startNumber + i
+        val nameStr = if (i % 2 == 0) "Разведчик R-%02d".format(number) else "Патрульный P-%02d".format(number)
+        Drone(
+            id = 0,
+            name = nameStr,
+            baseCity = "Москва",
+            rankLevel = (1..5).random(),
+            battery = (20..100).random(),
+            maxBattery = 100,
+            cargo = 0,
+            maxCargo = 100,
+            temperature = if (i % 5 == 0) 85 else 25,
+            heatRate = 15,
+        )
+    }
+}

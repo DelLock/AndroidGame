@@ -15,6 +15,7 @@ import com.example.androidgame.data.local.toEntity
 import com.example.androidgame.domain.model.Drone
 import com.example.androidgame.domain.model.DroneListQuery
 import com.example.androidgame.domain.model.baseFor
+import com.example.androidgame.domain.model.createDroneBatch
 import com.example.androidgame.domain.model.startDrones
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -215,22 +216,7 @@ class DroneRepository @Inject constructor(
     suspend fun addDrones(count: Int) {
         write {
             val currentMax = droneDao.maxId()
-            val list = List(count) { i ->
-                val number = currentMax + i + 1
-                val nameStr = if (i % 2 == 0) "Разведчик R-%02d".format(number) else "Патрульный P-%02d".format(number)
-                Drone(
-                    id = 0,
-                    name = nameStr,
-                    baseCity = "Москва",
-                    rankLevel = (1..5).random(),
-                    battery = (20..100).random(),
-                    maxBattery = 100,
-                    cargo = 0,
-                    maxCargo = 100,
-                    temperature = if (i % 5 == 0) 85 else 25,
-                    heatRate = 15,
-                ).toEntity()
-            }
+            val list = createDroneBatch(count, startNumber = currentMax + 1).map { it.toEntity() }
             droneDao.insertAll(list)
         }
     }
