@@ -10,25 +10,28 @@ import com.example.androidgame.domain.model.baseFor
 import javax.inject.Inject
 import javax.inject.Singleton
 
+sealed interface MissionEvent {
+    data class Completed(val droneName: String, val reward: Int, val cargoGain: Int) : MissionEvent
+    data class Storm(val droneName: String) : MissionEvent
+}
+
 class MissionEventResult(
     val updatedDrones: List<Drone>,
-    val events: List<Triple<String, Pair<Int, Int>, Boolean>>,
+    val events: List<MissionEvent>,
 )
 
 @Singleton
 class MissionManager @Inject constructor(
     private val db: DroneDatabase,
-    private val weatherRepo: WeatherRepository,
 ) {
     private val droneDao = db.droneDao()
     private val playerDao = db.playerDao()
 
-    suspend fun tickMissions(): MissionEventResult? {
+    suspend fun tickMissions(stormyCities: Set<String>): MissionEventResult? {
         val activeMissionIds = droneDao.onMissionIds()
         if (activeMissionIds.isEmpty()) return null
 
-        val stormyCities = weatherRepo.getStormyCities()
-        val pendingEvents = mutableListOf<Triple<String, Pair<Int, Int>, Boolean>>()
+        val pendingEvents = mutableListOf<MissionEvent>()
         val updatedDrones = mutableListOf<Drone>()
         var rewards = 0
 
@@ -45,7 +48,7 @@ class MissionManager @Inject constructor(
 
                 val updatedDrone = when {
                     isCityStormy && crossedMidpoint -> {
-                        pendingEvents.add(Triple(drone.name, Pair(0, 0), true))
+                        pendingEvents.add(MissionEvent.Storm(drone.name))
                         drone.copy(
                             activeMissionDuration = 0,
                             activeMissionRemaining = 0,
@@ -60,8 +63,9 @@ class MissionManager @Inject constructor(
                         val cargoGain = DroneGameEngine.cargoGain(drone.activeMissionDuration)
                         val expGain = DroneGameEngine.expGain(drone.activeMissionDuration)
                         rewards += reward
-                        val (totalMissions, newRankLevel) = DroneGameEngine.calculateRank(drone.missionsCompleted, expGain)
-                        pendingEvents.add(Triple(drone.name, Pair(reward, cargoGain), false))
+                        val (totalMissions, calculatedRank) = DroneGameEngine.calculateRank(drone.missionsCompleted, expGain)
+                        val newRankLevel = maxOf(drone.rankLevel, calculatedRank)
+                        pendingEvents.add(MissionEvent.Completed(drone.name, reward, cargoGain))
                         drone.copy(
                             activeMissionDuration = 0,
                             activeMissionRemaining = 0,

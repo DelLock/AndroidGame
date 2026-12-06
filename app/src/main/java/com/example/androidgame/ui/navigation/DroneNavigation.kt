@@ -1,6 +1,7 @@
 package com.example.androidgame.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -24,6 +25,8 @@ data class DroneDetailKey(val droneId: Int) : NavKey
 @Composable
 fun DroneNavigation(modifier: Modifier = Modifier) {
     val backStack = rememberNavBackStack(DroneListKey)
+    val listViewModel: DroneListViewModel = hiltViewModel()
+
     NavDisplay(
         backStack = backStack,
         modifier = modifier,
@@ -34,22 +37,25 @@ fun DroneNavigation(modifier: Modifier = Modifier) {
         ),
         entryProvider = entryProvider {
             entry<DroneListKey> {
-                val viewModel: DroneListViewModel = hiltViewModel()
-                val state = viewModel.uiState
+                val state = listViewModel.uiState
+                LaunchedEffect(listViewModel.repoVersion) {
+                    listViewModel.onRepositoryVersionChanged(listViewModel.repoVersion)
+                }
                 DroneListScreen(
                     state = state,
-                    soundManager = viewModel.soundManager,
-                    onSearchQueryChange = viewModel::onSearchQueryChange,
-                    onFilterChange = viewModel::onFilterChange,
-                    onSortChange = viewModel::onSortChange,
-                    onToggleFavoritesOnly = viewModel::onToggleFavoritesOnly,
-                    onToggleFavorite = viewModel::onToggleFavorite,
-                    onAddDrone = viewModel::onAddDrone,
-                    onDeleteDrone = viewModel::onDeleteDrone,
-                    onRestoreDeletedDrone = viewModel::onRestoreDeletedDrone,
-                    onDismissMissionNotice = viewModel::onDismissMissionNotice,
-                    onHibernateAll = viewModel::onHibernateAll,
-                    onTransmitAll = viewModel::onTransmitAll,
+                    soundManager = listViewModel.soundManager,
+                    onSearchQueryChange = listViewModel::onSearchQueryChange,
+                    onFilterChange = listViewModel::onFilterChange,
+                    onSortChange = listViewModel::onSortChange,
+                    onToggleFavoritesOnly = listViewModel::onToggleFavoritesOnly,
+                    onToggleFavorite = listViewModel::onToggleFavorite,
+                    onAddDrone = listViewModel::onAddDrone,
+                    onDeleteDrone = listViewModel::onDeleteDrone,
+                    onRestoreDeletedDrone = listViewModel::onRestoreDeletedDrone,
+                    onDismissMissionNotice = listViewModel::onDismissMissionNotice,
+                    onClearWriteError = listViewModel::onClearWriteError,
+                    onHibernateAll = listViewModel::onHibernateAll,
+                    onTransmitAll = listViewModel::onTransmitAll,
                     onSelectDrone = { id ->
                         if (backStack.lastOrNull() == DroneListKey) {
                             backStack.add(DroneDetailKey(id))
@@ -82,7 +88,7 @@ fun DroneNavigation(modifier: Modifier = Modifier) {
                     onUpgradeCooling = viewModel::onUpgradeCooling,
                     onToggleFavorite = viewModel::onToggleFavorite,
                     onDelete = {
-                        viewModel.onDelete()
+                        listViewModel.onDeleteDrone(key.droneId)
                         close()
                     },
                     onBack = close,

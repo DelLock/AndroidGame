@@ -5,6 +5,9 @@ import androidx.room3.Room
 import androidx.room3.withWriteTransaction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.androidgame.data.DroneActionManager
+import com.example.androidgame.data.DroneBatchFactory
+import com.example.androidgame.data.MissionManager
 import com.example.androidgame.domain.model.Drone
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -73,6 +76,24 @@ class DroneDatabaseTest {
     }
 
     @Test
+    fun add30Drones_exactlySixAreOverheated() = runBlocking {
+        val list = DroneBatchFactory.createBatch(30).map { it.toEntity() }
+        db.droneDao().saveAll(list)
+        val overheated = db.droneDao().search("", Drone.Status.OVERHEATED.name, false, "DEFAULT")
+        assertEquals(6, overheated.size)
+    }
+
+    @Test
+    fun rankDoesNotDecreaseAfterMission() = runBlocking {
+        val drone = Drone(id = 1, name = "Ас", rankLevel = 5, missionsCompleted = 10, activeMissionRemaining = 1, activeMissionDuration = 10).toEntity()
+        db.droneDao().save(drone)
+        val missionManager = MissionManager(db)
+        missionManager.tickMissions(emptySet())
+        val updated = db.droneDao().byId(1)?.toDomain()
+        assertEquals(5, updated?.rankLevel)
+    }
+
+    @Test
     fun insert_generatesUniqueAutoincrementId_andDoesNotOverwriteDeletedId() = runBlocking {
         val drone1 = Drone(id = 0, name = "Дрон A").toEntity()
         val drone2 = Drone(id = 0, name = "Дрон B").toEntity()
@@ -97,12 +118,12 @@ class DroneDatabaseTest {
         val drone = Drone(id = 1, name = "Дрон X-01", cargo = 60).toEntity()
         db.droneDao().save(drone)
         db.playerDao().save(PlayerEntity(credits = 300))
+        val actionManager = DroneActionManager(db)
 
         try {
             db.withWriteTransaction {
-                db.droneDao().save(drone.copy(cargo = 0))
-                db.playerDao().addCredits(30)
-                error("сбой посреди действия")
+                actionManager.transmitData(1)
+                error("сбой")
             }
         } catch (_: IllegalStateException) {
         }
@@ -116,10 +137,10 @@ class DroneDatabaseTest {
         val drone = Drone(id = 1, name = "Дрон X-01", cargo = 60).toEntity()
         db.droneDao().save(drone)
         db.playerDao().save(PlayerEntity(credits = 300))
+        val actionManager = DroneActionManager(db)
 
         db.withWriteTransaction {
-            db.droneDao().save(drone.copy(cargo = 0))
-            db.playerDao().addCredits(30)
+            actionManager.transmitData(1)
         }
 
         assertEquals(0, db.droneDao().byId(1)?.cargo)

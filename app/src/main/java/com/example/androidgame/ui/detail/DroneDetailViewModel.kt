@@ -17,7 +17,6 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 sealed interface WeatherState {
@@ -67,9 +66,7 @@ class DroneDetailViewModel @AssistedInject constructor(
 
     init {
         viewModelScope.launch {
-            while (!repo.isInitialized) {
-                delay(50)
-            }
+            repo.awaitInitialized()
             val drone = repo.drones.find { it.id == droneId } ?: repo.drone(droneId)
             if (drone != null) {
                 loadWeather(forceNetwork = false)
@@ -105,8 +102,8 @@ class DroneDetailViewModel @AssistedInject constructor(
         val content = uiState as? DroneDetailUiState.Content
         val isWindy = when (val ws = content?.weatherState) {
             is WeatherState.Loaded -> ws.telemetry.weather.isWindy
-            is WeatherState.Cached -> ws.telemetry.weather.isWindy
-            else -> false
+            is WeatherState.Cached -> !ws.telemetry.isExpired && ws.telemetry.weather.isWindy
+            else -> true
         }
         viewModelScope.launch {
             repo.collectData(droneId, isWindy)
@@ -159,10 +156,6 @@ class DroneDetailViewModel @AssistedInject constructor(
         viewModelScope.launch {
             repo.toggleFavorite(droneId)
         }
-    }
-
-    fun onDelete() {
-        repo.deleteDroneAsync(droneId)
     }
 
     private fun loadWeather(forceNetwork: Boolean) {

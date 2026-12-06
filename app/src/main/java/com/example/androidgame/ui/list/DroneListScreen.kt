@@ -80,6 +80,7 @@ fun DroneListScreen(
     onToggleFavorite: (Int) -> Unit = {},
     onRestoreDeletedDrone: () -> Unit = {},
     onDismissMissionNotice: () -> Unit = {},
+    onClearWriteError: () -> Unit = {},
     onHibernateAll: () -> Unit = {},
     onTransmitAll: () -> Unit = {},
 ) {
@@ -354,6 +355,55 @@ fun DroneListScreen(
                         text = if (state.onlyFavorites) "★ Только избранные" else "☆ Избранные",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
+            if (state.writeError != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = DroneColors.DangerDark),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Ошибка записи: ${state.writeError}",
+                            color = DroneColors.Danger,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(
+                            onClick = onClearWriteError,
+                            colors = ButtonDefaults.buttonColors(containerColor = DroneColors.Danger),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        ) {
+                            Text("ОК", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                    }
+                }
+            }
+
+            if (state.initError != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = DroneColors.DangerDark),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text(
+                        text = "Ошибка инициализации базы данных: ${state.initError}",
+                        color = DroneColors.Danger,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(14.dp),
                     )
                 }
             }
