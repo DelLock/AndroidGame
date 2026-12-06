@@ -50,6 +50,7 @@ class DroneActionManager @Inject constructor(
 
     suspend fun resetDrone(id: Int) {
         val current = droneDao.byId(id)?.toDomain() ?: return
+        if (current.status == Drone.Status.ON_MISSION) return
         val reset = Drone(
             id = current.id,
             name = current.name,
@@ -135,6 +136,7 @@ class DroneActionManager @Inject constructor(
 
     private suspend fun upgrade(id: Int, change: (Drone) -> Drone?) {
         val current = droneDao.byId(id)?.toDomain() ?: return
+        if (current.status == Drone.Status.ON_MISSION) return
         val cost = current.upgradeCost
         val money = playerDao.credits() ?: 0
         if (money < cost) return

@@ -177,7 +177,9 @@ class DroneListViewModel @Inject constructor(
             if (!restored) {
                 deletedStack.add(target)
             }
-            if (deletedStack.isEmpty()) {
+            if (deletedStack.isNotEmpty()) {
+                startUndoTimer()
+            } else {
                 undoTimerSeconds = 0
                 undoJob?.cancel()
             }

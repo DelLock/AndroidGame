@@ -651,7 +651,7 @@ private fun ContentBox(
                 soundManager.play(SoundManager.Effect.SUCCESS)
                 onUpgradeBattery()
             },
-            enabled = credits >= drone.upgradeCost,
+            enabled = (drone.status != Drone.Status.ON_MISSION) && (credits >= drone.upgradeCost),
             modifier = Modifier.weight(1f),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = DroneColors.Cyan),
             shape = RoundedCornerShape(12.dp),
@@ -664,7 +664,7 @@ private fun ContentBox(
                 soundManager.play(SoundManager.Effect.SUCCESS)
                 onUpgradeCargo()
             },
-            enabled = credits >= drone.upgradeCost,
+            enabled = (drone.status != Drone.Status.ON_MISSION) && (credits >= drone.upgradeCost),
             modifier = Modifier.weight(1f),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = DroneColors.Good),
             shape = RoundedCornerShape(12.dp),
@@ -677,7 +677,7 @@ private fun ContentBox(
                 soundManager.play(SoundManager.Effect.SUCCESS)
                 onUpgradeCooling()
             },
-            enabled = (credits >= drone.upgradeCost) && (drone.heatRate > 5),
+            enabled = (drone.status != Drone.Status.ON_MISSION) && (credits >= drone.upgradeCost) && (drone.heatRate > 5),
             modifier = Modifier.weight(1f),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = DroneColors.Pink),
             shape = RoundedCornerShape(12.dp),
@@ -742,6 +742,7 @@ private fun ContentBox(
             soundManager.play(SoundManager.Effect.WARNING)
             showResetConfirmDialog = true
         },
+        enabled = drone.status != Drone.Status.ON_MISSION,
         modifier = Modifier.fillMaxWidth(),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = DroneColors.Cyan),
         shape = RoundedCornerShape(12.dp),
