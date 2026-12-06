@@ -62,16 +62,8 @@ class DroneListViewModel @Inject constructor(
 
     val uiState: DroneListUiState
         get() {
-            val query = currentQuery
-            val trimmedSearch = query.search.trim()
             val activeMap = repo.drones.associateBy { it.id }
-            val currentDrones = repoDrones
-                .mapNotNull { activeMap[it.id] }
-                .filter { d ->
-                    (!query.onlyFavorites || d.isFavorite) &&
-                        (query.status == null || d.status == query.status) &&
-                        (trimmedSearch.isEmpty() || d.name.contains(trimmedSearch, ignoreCase = true))
-                }
+            val currentDrones = repoDrones.mapNotNull { activeMap[it.id] }
             return DroneListUiState(
                 drones = currentDrones,
                 credits = repo.credits,
