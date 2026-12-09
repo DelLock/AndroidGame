@@ -1,4 +1,4 @@
-package com.example.androidgame.domain.model
+﻿package com.example.androidgame.domain.model
 
 enum class DroneSort(val title: String) {
     DEFAULT("По порядку"),

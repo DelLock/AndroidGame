@@ -1,4 +1,4 @@
-package com.example.androidgame.data.api.dto
+﻿package com.example.androidgame.data.api.dto
 
 import com.example.androidgame.domain.model.Weather
 import kotlinx.serialization.SerialName

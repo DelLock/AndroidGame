@@ -1,15 +1,19 @@
-package com.example.androidgame.ui.navigation
+﻿package com.example.androidgame.ui.navigation
 
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import com.example.androidgame.ui.common.MessageEffect
 import com.example.androidgame.ui.detail.DroneDetailScreen
 import com.example.androidgame.ui.detail.DroneDetailViewModel
 import com.example.androidgame.ui.list.DroneListScreen
@@ -25,6 +29,7 @@ data class DroneDetailKey(val droneId: Int) : NavKey
 @Composable
 fun DroneNavigation(modifier: Modifier = Modifier) {
     val backStack = rememberNavBackStack(DroneListKey)
+
     val listViewModel: DroneListViewModel = hiltViewModel()
 
     NavDisplay(
@@ -37,12 +42,13 @@ fun DroneNavigation(modifier: Modifier = Modifier) {
         ),
         entryProvider = entryProvider {
             entry<DroneListKey> {
-                val state = listViewModel.uiState
-                LaunchedEffect(listViewModel.repoVersion) {
-                    listViewModel.onRepositoryVersionChanged(listViewModel.repoVersion)
-                }
+                val state by listViewModel.uiState.collectAsStateWithLifecycle()
+                val snackbarHostState = remember { SnackbarHostState() }
+                MessageEffect(listViewModel.messages, snackbarHostState)
                 DroneListScreen(
                     state = state,
+                    searchText = listViewModel.searchText,
+                    snackbarHostState = snackbarHostState,
                     soundManager = listViewModel.soundManager,
                     onSearchQueryChange = listViewModel::onSearchQueryChange,
                     onFilterChange = listViewModel::onFilterChange,
@@ -52,8 +58,7 @@ fun DroneNavigation(modifier: Modifier = Modifier) {
                     onAddDrone = listViewModel::onAddDrone,
                     onDeleteDrone = listViewModel::onDeleteDrone,
                     onRestoreDeletedDrone = listViewModel::onRestoreDeletedDrone,
-                    onDismissMissionNotice = listViewModel::onDismissMissionNotice,
-                    onClearWriteError = listViewModel::onClearWriteError,
+                    onRefresh = listViewModel::onRefresh,
                     onHibernateAll = listViewModel::onHibernateAll,
                     onTransmitAll = listViewModel::onTransmitAll,
                     onSelectDrone = { id ->
@@ -67,13 +72,17 @@ fun DroneNavigation(modifier: Modifier = Modifier) {
                 val viewModel = hiltViewModel<DroneDetailViewModel, DroneDetailViewModel.Factory>(
                     creationCallback = { it.create(key.droneId) },
                 )
+                val state by viewModel.uiState.collectAsStateWithLifecycle()
+                val snackbarHostState = remember { SnackbarHostState() }
+                MessageEffect(viewModel.messages, snackbarHostState)
                 val close: () -> Unit = {
                     if (backStack.lastOrNull() == key) {
                         backStack.removeLastOrNull()
                     }
                 }
                 DroneDetailScreen(
-                    state = viewModel.uiState,
+                    state = state,
+                    snackbarHostState = snackbarHostState,
                     soundManager = viewModel.soundManager,
                     onRefreshWeather = viewModel::onRefreshWeather,
                     onRename = viewModel::onRename,

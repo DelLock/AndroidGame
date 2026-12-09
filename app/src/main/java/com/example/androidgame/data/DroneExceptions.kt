@@ -1,4 +1,4 @@
-package com.example.androidgame.data
+﻿package com.example.androidgame.data
 
 enum class NetworkErrorReason(val userMessage: String) {
     NO_NETWORK("Нет соединения с сетью"),

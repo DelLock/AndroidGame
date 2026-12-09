@@ -1,4 +1,4 @@
-package com.example.androidgame.domain.model
+﻿package com.example.androidgame.domain.model
 
 data class DroneBase(val city: String, val latitude: Double, val longitude: Double)
 

@@ -1,4 +1,4 @@
-package com.example.androidgame.data.local
+﻿package com.example.androidgame.data.local
 
 import android.content.Context
 import androidx.room3.Room
@@ -51,7 +51,7 @@ class DroneDatabaseTest {
     @Test
     fun search_ignoresCaseOfCyrillicNames() = runBlocking {
         db.droneDao().saveAll(fleet())
-        val found = db.droneDao().search("дрон", "", false, "DEFAULT")
+        val found = db.droneDao().searchOnce("дрон", "", false, "DEFAULT")
         assertEquals(20, found.size)
         assertTrue(found.all { it.name.startsWith("Дрон") })
     }
@@ -59,9 +59,9 @@ class DroneDatabaseTest {
     @Test
     fun filterByStatus_andFavorites_areDoneByDatabase() = runBlocking {
         db.droneDao().saveAll(fleet())
-        val overheated = db.droneDao().search("", Drone.Status.OVERHEATED.name, false, "DEFAULT")
+        val overheated = db.droneDao().searchOnce("", Drone.Status.OVERHEATED.name, false, "DEFAULT")
         assertEquals(4, overheated.size)
-        val favorites = db.droneDao().search("", "", true, "DEFAULT")
+        val favorites = db.droneDao().searchOnce("", "", true, "DEFAULT")
         assertEquals(10, favorites.size)
         assertTrue(favorites.all { it.isFavorite })
     }
@@ -69,9 +69,9 @@ class DroneDatabaseTest {
     @Test
     fun sortByBattery_isDescending_andByNameIsAlphabetical() = runBlocking {
         db.droneDao().saveAll(fleet())
-        val byBattery = db.droneDao().search("", "", false, "BATTERY").map { it.battery }
+        val byBattery = db.droneDao().searchOnce("", "", false, "BATTERY").map { it.battery }
         assertEquals(byBattery.sortedDescending(), byBattery)
-        val byName = db.droneDao().search("", "", false, "NAME").map { it.nameLower }
+        val byName = db.droneDao().searchOnce("", "", false, "NAME").map { it.nameLower }
         assertEquals(byName.sorted(), byName)
     }
 
@@ -79,7 +79,7 @@ class DroneDatabaseTest {
     fun add30Drones_exactlySixAreOverheated() = runBlocking {
         val list = createDroneBatch(30).map { it.toEntity() }
         db.droneDao().insertAll(list)
-        val overheated = db.droneDao().search("", Drone.Status.OVERHEATED.name, false, "DEFAULT")
+        val overheated = db.droneDao().searchOnce("", Drone.Status.OVERHEATED.name, false, "DEFAULT")
         assertEquals(6, overheated.size)
     }
 
@@ -88,7 +88,7 @@ class DroneDatabaseTest {
         val drone = Drone(id = 1, name = "Ас", rankLevel = 5, missionsCompleted = 10, activeMissionRemaining = 1, activeMissionDuration = 10).toEntity()
         db.droneDao().save(drone)
         val missionManager = MissionManager(db)
-        missionManager.tickMissions(emptySet())
+        missionManager.tickMissions { emptySet() }
         val updated = db.droneDao().byId(1)?.toDomain()
         assertEquals(5, updated?.rankLevel)
     }

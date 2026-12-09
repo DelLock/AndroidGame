@@ -1,4 +1,4 @@
-package com.example.androidgame.di
+﻿package com.example.androidgame.di
 
 import com.example.androidgame.data.api.OpenMeteoApi
 import dagger.Module

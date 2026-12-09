@@ -1,13 +1,11 @@
-package com.example.androidgame.ui.list
+﻿package com.example.androidgame.ui.list
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +34,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -58,7 +57,10 @@ import com.example.androidgame.domain.model.Drone
 import com.example.androidgame.domain.model.DroneSort
 import com.example.androidgame.domain.model.startDrones
 import com.example.androidgame.ui.components.DroneColors
+import com.example.androidgame.ui.common.DroneSnackbarHost
 import com.example.androidgame.ui.components.DroneImage
+import com.example.androidgame.ui.components.FleetSummaryCard
+import com.example.androidgame.ui.components.SyncStatusBar
 import com.example.androidgame.ui.components.StatusImage
 import com.example.androidgame.ui.components.style
 import com.example.androidgame.util.SoundManager
@@ -68,6 +70,8 @@ import com.example.androidgame.util.ToneSource
 @Composable
 fun DroneListScreen(
     state: DroneListUiState,
+    searchText: String,
+    snackbarHostState: SnackbarHostState,
     soundManager: SoundManager,
     onAddDrone: (String?) -> Unit,
     onDeleteDrone: (Int) -> Unit,
@@ -79,8 +83,7 @@ fun DroneListScreen(
     onToggleFavoritesOnly: () -> Unit = {},
     onToggleFavorite: (Int) -> Unit = {},
     onRestoreDeletedDrone: () -> Unit = {},
-    onDismissMissionNotice: () -> Unit = {},
-    onClearWriteError: () -> Unit = {},
+    onRefresh: () -> Unit = {},
     onHibernateAll: () -> Unit = {},
     onTransmitAll: () -> Unit = {},
 ) {
@@ -92,6 +95,7 @@ fun DroneListScreen(
     var newDroneNameInput by rememberSaveable { mutableStateOf("") }
 
     Scaffold(
+        snackbarHost = { DroneSnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -115,7 +119,7 @@ fun DroneListScreen(
                                 color = DroneColors.GoodDark,
                             ) {
                                 Text(
-                                    text = "${state.credits} ⚡",
+                                    text = "${state.summary?.credits ?: "—"} ⚡",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = DroneColors.Good,
@@ -155,14 +159,32 @@ fun DroneListScreen(
         containerColor = DroneColors.Background,
         modifier = modifier,
     ) { innerPadding ->
-        Column(
+
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
+            item(key = "header") {
+                Column {
+            FleetSummaryCard(summary = state.summary)
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            SyncStatusBar(
+                lastSyncAt = state.lastSyncAt,
+                status = state.syncStatus,
+                onRefresh = {
+                    soundManager.play(SoundManager.Effect.CLICK)
+                    onRefresh()
+                },
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
             OutlinedTextField(
-                value = state.searchQuery,
+                value = searchText,
                 onValueChange = onSearchQueryChange,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
@@ -359,38 +381,6 @@ fun DroneListScreen(
                 }
             }
 
-            if (state.writeError != null) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = DroneColors.DangerDark),
-                    shape = RoundedCornerShape(14.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Ошибка записи: ${state.writeError}",
-                            color = DroneColors.Danger,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Button(
-                            onClick = onClearWriteError,
-                            colors = ButtonDefaults.buttonColors(containerColor = DroneColors.Danger),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                        ) {
-                            Text("ОК", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        }
-                    }
-                }
-            }
-
             if (state.initError != null) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Card(
@@ -405,61 +395,6 @@ fun DroneListScreen(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(14.dp),
                     )
-                }
-            }
-
-            AnimatedVisibility(
-                visible = state.missionNoticeMessage != null,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut(animationSpec = tween(durationMillis = 500)) + shrinkVertically(),
-            ) {
-                AnimatedContent(
-                    targetState = state.missionNoticeMessage,
-                    transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(300)) },
-                    label = "MissionNoticeContent",
-                ) { currentMessage ->
-                    if (currentMessage != null) {
-                        Column {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = DroneColors.CyanDark),
-                                shape = RoundedCornerShape(14.dp),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = currentMessage,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = DroneColors.Cyan,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                    )
-                                    Button(
-                                        onClick = {
-                                            soundManager.play(SoundManager.Effect.CLICK)
-                                            onDismissMissionNotice()
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = DroneColors.Cyan,
-                                            contentColor = Color(0xFF0B0F14),
-                                        ),
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.padding(start = 8.dp),
-                                    ) {
-                                        Text("ОК", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
             }
 
@@ -518,49 +453,51 @@ fun DroneListScreen(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
+                }
+            }
 
             if (state.drones.isEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = when {
-                            state.isLoading -> "Загрузка..."
-                            state.searchQuery.isNotBlank() ||
-                                state.selectedFilter != DroneFilter.ALL ||
-                                state.onlyFavorites -> "Ничего не найдено"
-                            else -> "Список дронов пуст"
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = DroneColors.Muted,
-                    )
-                }
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(
-                        items = state.drones,
-                        key = { it.id },
-                    ) { drone ->
-                        DroneItemCard(
-                            drone = drone,
-                            onSelect = {
-                                soundManager.play(SoundManager.Effect.CLICK)
-                                onSelectDrone(drone.id)
+                item(key = "empty") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = when {
+                                state.isLoading -> "Загрузка..."
+                                searchText.isNotBlank() ||
+                                    state.selectedFilter != DroneFilter.ALL ||
+                                    state.onlyFavorites -> "Ничего не найдено"
+                                else -> "Список дронов пуст"
                             },
-                            onDelete = {
-                                soundManager.play(SoundManager.Effect.DELETE)
-                                onDeleteDrone(drone.id)
-                            },
-                            onToggleFavorite = {
-                                soundManager.play(SoundManager.Effect.CLICK)
-                                onToggleFavorite(drone.id)
-                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = DroneColors.Muted,
                         )
                     }
+                }
+            } else {
+                items(
+                    items = state.drones,
+                    key = { it.id },
+                ) { drone ->
+                    DroneItemCard(
+                        drone = drone,
+                        onSelect = {
+                            soundManager.play(SoundManager.Effect.CLICK)
+                            onSelectDrone(drone.id)
+                        },
+                        onDelete = {
+                            soundManager.play(SoundManager.Effect.DELETE)
+                            onDeleteDrone(drone.id)
+                        },
+                        onToggleFavorite = {
+                            soundManager.play(SoundManager.Effect.CLICK)
+                            onToggleFavorite(drone.id)
+                        },
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
                 }
             }
         }
@@ -771,7 +708,9 @@ fun DroneItemCard(
 fun DroneListScreenPreview() {
     MaterialTheme {
         DroneListScreen(
-            state = DroneListUiState(drones = startDrones()),
+            state = DroneListUiState(drones = startDrones(), isLoading = false),
+            searchText = "",
+            snackbarHostState = remember { SnackbarHostState() },
             soundManager = SoundManager(ToneSource(null)),
             onAddDrone = {},
             onDeleteDrone = {},

@@ -1,4 +1,4 @@
-package com.example.androidgame.util
+﻿package com.example.androidgame.util
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay

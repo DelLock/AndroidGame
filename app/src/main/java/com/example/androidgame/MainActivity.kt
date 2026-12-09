@@ -1,4 +1,4 @@
-package com.example.androidgame
+﻿package com.example.androidgame
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity

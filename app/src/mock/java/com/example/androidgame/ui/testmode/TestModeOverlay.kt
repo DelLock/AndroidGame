@@ -1,4 +1,4 @@
-package com.example.androidgame.ui.testmode
+﻿package com.example.androidgame.ui.testmode
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column

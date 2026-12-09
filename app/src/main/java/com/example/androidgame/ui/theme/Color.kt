@@ -1,4 +1,4 @@
-package com.example.androidgame.ui.theme
+﻿package com.example.androidgame.ui.theme
 
 import androidx.compose.ui.graphics.Color
 

@@ -1,4 +1,4 @@
-package com.example.androidgame.data
+﻿package com.example.androidgame.data
 
 import com.example.androidgame.data.api.OpenMeteoApi
 import com.example.androidgame.data.api.dto.CurrentWeatherDto

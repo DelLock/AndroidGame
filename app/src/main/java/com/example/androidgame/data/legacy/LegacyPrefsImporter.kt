@@ -1,4 +1,4 @@
-package com.example.androidgame.data.legacy
+﻿package com.example.androidgame.data.legacy
 
 import android.content.SharedPreferences
 import android.util.Log

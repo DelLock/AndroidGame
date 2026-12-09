@@ -1,4 +1,4 @@
-package com.example.androidgame.data
+﻿package com.example.androidgame.data
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf

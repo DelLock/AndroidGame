@@ -1,4 +1,4 @@
-package com.example.androidgame.domain.model
+﻿package com.example.androidgame.domain.model
 
 import kotlinx.serialization.Serializable
 

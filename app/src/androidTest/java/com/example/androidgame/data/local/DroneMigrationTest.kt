@@ -1,4 +1,4 @@
-package com.example.androidgame.data.local
+﻿package com.example.androidgame.data.local
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -42,7 +42,7 @@ class DroneMigrationTest {
             assertEquals(1, db.weatherCacheDao().all().size)
 
             db.droneDao().save(drone!!.copy(isFavorite = true))
-            assertFalse(db.droneDao().search("", "", true, "DEFAULT").isEmpty())
+            assertFalse(db.droneDao().searchOnce("", "", true, "DEFAULT").isEmpty())
         } finally {
             db.close()
         }

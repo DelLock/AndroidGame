@@ -1,4 +1,4 @@
-package com.example.androidgame.ui.components
+﻿package com.example.androidgame.ui.components
 
 import androidx.compose.ui.graphics.Color
 import com.example.androidgame.domain.model.Drone

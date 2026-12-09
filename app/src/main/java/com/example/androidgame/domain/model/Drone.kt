@@ -1,4 +1,4 @@
-package com.example.androidgame.domain.model
+﻿package com.example.androidgame.domain.model
 
 data class Drone(
     val id: Int,

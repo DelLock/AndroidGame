@@ -1,4 +1,4 @@
-package com.example.androidgame.ui.detail
+﻿package com.example.androidgame.ui.detail
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,6 +27,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -50,7 +51,9 @@ import com.example.androidgame.domain.model.Drone
 import com.example.androidgame.domain.model.baseFor
 import com.example.androidgame.domain.model.weatherDescription
 import com.example.androidgame.ui.components.DroneColors
+import com.example.androidgame.ui.common.DroneSnackbarHost
 import com.example.androidgame.ui.components.DroneImage
+import com.example.androidgame.ui.components.FleetSummaryCard
 import com.example.androidgame.ui.components.StatusImage
 import com.example.androidgame.ui.components.style
 import com.example.androidgame.domain.model.DroneTelemetry
@@ -63,6 +66,7 @@ import java.util.Locale
 @Composable
 fun DroneDetailScreen(
     state: DroneDetailUiState,
+    snackbarHostState: SnackbarHostState,
     soundManager: SoundManager,
     onRefreshWeather: () -> Unit,
     onRename: (String) -> Unit,
@@ -81,6 +85,7 @@ fun DroneDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
+        snackbarHost = { DroneSnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Карточка дрона", fontWeight = FontWeight.Bold, color = DroneColors.TextPrimary) },
@@ -114,25 +119,29 @@ fun DroneDetailScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             when (state) {
-                is DroneDetailUiState.Content -> ContentBox(
-                    drone = state.drone,
-                    weatherState = state.weatherState,
-                    credits = state.credits,
-                    soundManager = soundManager,
-                    onRefreshWeather = onRefreshWeather,
-                    onRename = onRename,
-                    onSetBase = onSetBase,
-                    onCollectData = onCollectData,
-                    onTransmitData = onTransmitData,
-                    onHibernate = onHibernate,
-                    onReset = onReset,
-                    onStartMission = onStartMission,
-                    onUpgradeBattery = onUpgradeBattery,
-                    onUpgradeCargo = onUpgradeCargo,
-                    onUpgradeCooling = onUpgradeCooling,
-                    onToggleFavorite = onToggleFavorite,
-                    onDelete = onDelete,
-                )
+                is DroneDetailUiState.Content -> {
+                    FleetSummaryCard(summary = state.summary)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    ContentBox(
+                        drone = state.drone,
+                        weatherState = state.weatherState,
+                        credits = state.credits,
+                        soundManager = soundManager,
+                        onRefreshWeather = onRefreshWeather,
+                        onRename = onRename,
+                        onSetBase = onSetBase,
+                        onCollectData = onCollectData,
+                        onTransmitData = onTransmitData,
+                        onHibernate = onHibernate,
+                        onReset = onReset,
+                        onStartMission = onStartMission,
+                        onUpgradeBattery = onUpgradeBattery,
+                        onUpgradeCargo = onUpgradeCargo,
+                        onUpgradeCooling = onUpgradeCooling,
+                        onToggleFavorite = onToggleFavorite,
+                        onDelete = onDelete,
+                    )
+                }
                 DroneDetailUiState.Loading -> CircularProgressIndicator(
                     color = DroneColors.Cyan,
                     modifier = Modifier.padding(top = 48.dp),
@@ -877,7 +886,6 @@ fun DetailMetricBar(label: String, value: Int, unit: String, color: Color, maxVa
         )
     }
 }
-
 
 @Composable
 private fun UpdatedAtLabel(telemetry: DroneTelemetry) {

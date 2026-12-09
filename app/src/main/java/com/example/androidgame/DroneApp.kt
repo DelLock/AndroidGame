@@ -1,4 +1,4 @@
-package com.example.androidgame
+﻿package com.example.androidgame
 
 import android.app.Activity
 import android.app.Application

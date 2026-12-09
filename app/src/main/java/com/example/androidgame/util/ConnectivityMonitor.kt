@@ -1,4 +1,4 @@
-package com.example.androidgame.util
+﻿package com.example.androidgame.util
 
 import android.net.ConnectivityManager
 import android.net.Network

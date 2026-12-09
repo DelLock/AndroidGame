@@ -1,4 +1,4 @@
-package com.example.androidgame.data
+﻿package com.example.androidgame.data
 
 import androidx.room3.withWriteTransaction
 import com.example.androidgame.data.local.DroneDatabase
@@ -27,9 +27,10 @@ class MissionManager @Inject constructor(
     private val droneDao = db.droneDao()
     private val playerDao = db.playerDao()
 
-    suspend fun tickMissions(stormyCities: Set<String>): MissionEventResult? {
+    suspend fun tickMissions(stormyCities: suspend () -> Set<String>): MissionEventResult? {
         val activeMissionIds = droneDao.onMissionIds()
         if (activeMissionIds.isEmpty()) return null
+        val stormy = stormyCities()
 
         val pendingEvents = mutableListOf<MissionEvent>()
         val updatedDrones = mutableListOf<Drone>()
@@ -40,7 +41,7 @@ class MissionManager @Inject constructor(
                 val drone = droneDao.byId(id)?.toDomain() ?: continue
                 if (drone.activeMissionRemaining <= 0) continue
                 val newRemaining = drone.activeMissionRemaining - 1
-                val isCityStormy = drone.missionIsStormy || baseFor(drone.baseCity).city in stormyCities
+                val isCityStormy = drone.missionIsStormy || baseFor(drone.baseCity).city in stormy
                 val midpoint = drone.activeMissionDuration / 2
                 val crossedMidpoint = drone.activeMissionDuration >= 30 &&
                     drone.activeMissionRemaining > midpoint &&

@@ -1,4 +1,4 @@
-package com.example.androidgame.data.local
+﻿package com.example.androidgame.data.local
 
 import android.content.Context
 import androidx.room3.AutoMigration

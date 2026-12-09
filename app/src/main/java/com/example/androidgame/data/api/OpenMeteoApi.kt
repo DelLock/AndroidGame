@@ -1,4 +1,4 @@
-package com.example.androidgame.data.api
+﻿package com.example.androidgame.data.api
 
 import com.example.androidgame.data.api.dto.OpenMeteoResponseDto
 import retrofit2.http.GET
