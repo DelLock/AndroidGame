@@ -52,8 +52,6 @@ class WeatherRepository @Inject constructor(
 
     val networkRestoreCount: StateFlow<Int> = restoreCount.asStateFlow()
 
-    val isOnline: Boolean get() = systemOnline.value && serverReachable.value
-
     fun observeOnline(): Flow<Boolean> =
         combine(systemOnline, serverReachable) { system, server -> system && server }.distinctUntilChanged()
 

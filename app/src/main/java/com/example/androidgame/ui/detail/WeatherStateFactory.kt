@@ -11,7 +11,6 @@ import com.example.androidgame.domain.model.baseFor
 const val MAX_MANUAL_RETRIES = 3
 
 sealed interface FetchState {
-    data object Idle : FetchState
     data class Loading(val forced: Boolean) : FetchState
     data object Succeeded : FetchState
     data class Failed(val failure: FetchFailure) : FetchState

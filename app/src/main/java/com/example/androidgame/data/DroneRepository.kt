@@ -60,7 +60,6 @@ class DroneRepository @Inject constructor(
     private val writeMutex = Mutex()
 
     private val _isInitialized = MutableStateFlow(false)
-    val isInitialized: StateFlow<Boolean> = _isInitialized.asStateFlow()
 
     private val _initError = MutableStateFlow<String?>(null)
     val initError: StateFlow<String?> = _initError.asStateFlow()
@@ -92,6 +91,19 @@ class DroneRepository @Inject constructor(
                     throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Ошибка обновления миссий", e)
+                }
+            }
+        }
+        scope.launch {
+            awaitInitialized()
+            while (isActive) {
+                delay(300)
+                try {
+                    db.invalidationTracker.refreshAsync()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "refreshAsync не удался", e)
                 }
             }
         }

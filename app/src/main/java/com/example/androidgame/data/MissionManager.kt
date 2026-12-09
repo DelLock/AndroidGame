@@ -16,7 +16,6 @@ sealed interface MissionEvent {
 }
 
 class MissionEventResult(
-    val updatedDrones: List<Drone>,
     val events: List<MissionEvent>,
 )
 
@@ -85,6 +84,6 @@ class MissionManager @Inject constructor(
             if (rewards > 0) playerDao.addCredits(rewards)
         }
 
-        return MissionEventResult(updatedDrones, pendingEvents)
+        return MissionEventResult(pendingEvents)
     }
 }
