@@ -42,8 +42,11 @@ class SyncRepository @Inject constructor(
         Log.i(SYNC_LOG_TAG, "автообновление: цикл запущен (интервал ${SYNC_INTERVAL_MS / 1000} с)")
         try {
             while (true) {
-                val wait = millisUntilNextAttempt()
-                if (wait > 0) delay(wait)
+                var wait = millisUntilNextAttempt()
+                while (wait > 0) {
+                    delay(wait)
+                    wait = millisUntilNextAttempt()
+                }
                 refresh(REASON_AUTO)
             }
         } finally {
@@ -75,8 +78,22 @@ class SyncRepository @Inject constructor(
             }
             _status.value = SyncStatus.Running
             Log.i(SYNC_LOG_TAG, "обновление ($reason): запрос к серверу, базы=$cities")
+            var firstError: Exception? = null
             for (city in cities) {
-                weatherRepo.getOrFetchWeather(city, forceNetwork = true)
+                try {
+                    weatherRepo.getOrFetchWeather(city, forceNetwork = true)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (firstError == null) firstError = e
+                    Log.w(SYNC_LOG_TAG, "обновление ($reason): не удалось обновить базу $city — ${e.message}")
+                }
+            }
+            if (firstError != null) {
+                val failure = weatherRepo.classify(firstError)
+                _status.value = SyncStatus.Failed(failure.reason.userMessage)
+                Log.w(SYNC_LOG_TAG, "обновление ($reason): не удалось — ${failure.reason}: ${firstError.message}")
+                return RefreshResult.FAILED
             }
             _status.value = SyncStatus.Idle
             Log.i(SYNC_LOG_TAG, "обновление ($reason): успех")

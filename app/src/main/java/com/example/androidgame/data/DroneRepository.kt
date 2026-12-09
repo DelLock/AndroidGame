@@ -2,6 +2,7 @@
 
 import android.util.Log
 import androidx.room3.withWriteTransaction
+import com.example.androidgame.BuildConfig
 import com.example.androidgame.data.legacy.LegacyPrefsImporter
 import com.example.androidgame.data.legacy.START_CREDITS
 import com.example.androidgame.data.local.DroneDatabase
@@ -17,9 +18,9 @@ import com.example.androidgame.domain.model.startDrones
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -31,7 +32,8 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -64,9 +66,9 @@ class DroneRepository @Inject constructor(
     private val _initError = MutableStateFlow<String?>(null)
     val initError: StateFlow<String?> = _initError.asStateFlow()
 
-    private val missionEventChannel = Channel<List<MissionEvent>>(Channel.UNLIMITED)
+    private val _missionEvents = MutableSharedFlow<List<MissionEvent>>(extraBufferCapacity = 16)
 
-    val missionEvents: Flow<List<MissionEvent>> = missionEventChannel.receiveAsFlow()
+    val missionEvents: SharedFlow<List<MissionEvent>> = _missionEvents.asSharedFlow()
 
     val summary: StateFlow<FleetSummary?> = whenReady { summaryFlow() }
         .stateIn(scope, SharingStarted.Eagerly, null)
@@ -94,16 +96,20 @@ class DroneRepository @Inject constructor(
                 }
             }
         }
-        scope.launch {
-            awaitInitialized()
-            while (isActive) {
-                delay(1000)
-                try {
-                    db.invalidationTracker.refreshAsync()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "refreshAsync не удался", e)
+        if (BuildConfig.DEBUG) {
+            // Только для отладки: правки из Database Inspector идут мимо Room и не будят подписчиков.
+            // Принудительная проверка раз в секунду нужна, чтобы удаление строки сразу было видно в приложении.
+            scope.launch {
+                awaitInitialized()
+                while (isActive) {
+                    delay(1_000)
+                    try {
+                        db.invalidationTracker.refreshAsync()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "refreshAsync не удался", e)
+                    }
                 }
             }
         }
@@ -173,9 +179,7 @@ class DroneRepository @Inject constructor(
     private suspend fun write(action: suspend () -> ActionOutcome): ActionOutcome {
         return writeMutex.withLock {
             try {
-                val result = db.withWriteTransaction<ActionOutcome> { action() }
-                db.invalidationTracker.refreshAsync()
-                result
+                db.withWriteTransaction<ActionOutcome> { action() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -189,7 +193,7 @@ class DroneRepository @Inject constructor(
         val events = writeMutex.withLock {
             missionManager.tickMissions { weatherRepo.stormyCities() }?.events
         }
-        if (!events.isNullOrEmpty()) missionEventChannel.send(events)
+        if (!events.isNullOrEmpty()) _missionEvents.emit(events)
     }
 
     suspend fun addDrone(customName: String? = null): ActionOutcome = write {

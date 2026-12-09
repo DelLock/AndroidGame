@@ -60,4 +60,11 @@ class WeatherStateFactoryTest {
         val s = buildWeatherState(drone, old, FetchState.Failed(failure()), true, MAX_MANUAL_RETRIES) as WeatherState.Cached
         assertFalse(s.canRetry)
     }
+
+    @Test
+    fun oldFailure_isIgnored_whenCacheIsNewer() {
+        // Запрос упал раньше, чем автообновление записало свежие данные: ошибка не показывается.
+        val failedEarlier = FetchState.Failed(failure(), at = fresh.timestamp - 1_000)
+        assertTrue(buildWeatherState(drone, fresh, failedEarlier, true, 0) is WeatherState.Loaded)
+    }
 }

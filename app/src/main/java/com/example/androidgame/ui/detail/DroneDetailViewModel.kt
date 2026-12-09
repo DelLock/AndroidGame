@@ -6,9 +6,11 @@ import androidx.lifecycle.viewModelScope
 import com.example.androidgame.data.ActionOutcome
 import com.example.androidgame.data.CachedWeather
 import com.example.androidgame.data.DroneRepository
+import com.example.androidgame.data.MissionEvent
 import com.example.androidgame.data.SYNC_LOG_TAG
 import com.example.androidgame.data.WeatherRepository
 import com.example.androidgame.domain.model.Drone
+import com.example.androidgame.domain.model.DroneGameEngine
 import com.example.androidgame.domain.model.DroneTelemetry
 import com.example.androidgame.domain.model.FleetSummary
 import com.example.androidgame.domain.model.baseFor
@@ -27,10 +29,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -95,14 +97,17 @@ class DroneDetailViewModel @AssistedInject constructor(
         )
     }
 
-    private val cityFlow: Flow<String?> = droneFlow
+    // Город идёт в паре с данными, чтобы после смены базы не показать погоду прежнего города.
+    // Подписка на погоду перезапускается только при смене города, а не при каждом тике миссии.
+    private val cachedFlow: Flow<Pair<String, CachedWeather?>> = droneFlow
         .map { drone -> drone?.let { baseFor(it.baseCity).city } }
         .distinctUntilChanged()
-
-    private val cachedFlow: Flow<CachedWeather?> = cityFlow
         .flatMapLatest { city ->
-            if (city == null) flowOf(null)
-            else weatherRepo.observeCached(city)
+            if (city == null) {
+                flowOf<Pair<String, CachedWeather?>>("" to null)
+            } else {
+                weatherRepo.observeCached(city).map { city to it }
+            }
         }
 
     val uiState: StateFlow<DroneDetailUiState> = combine(
@@ -111,10 +116,11 @@ class DroneDetailViewModel @AssistedInject constructor(
         fetch,
         networkFlow,
         repo.summary.filterNotNull(),
-    ) { drone, cached, fetchState, net, summary ->
+    ) { drone, cachedPair, fetchState, net, summary ->
         if (drone == null) {
             DroneDetailUiState.NotFound
         } else {
+            val cached = cachedPair.second.takeIf { cachedPair.first == baseFor(drone.baseCity).city }
             DroneDetailUiState.Content(
                 drone = drone,
                 weatherState = buildWeatherState(drone, cached, fetchState, net.isOnline, net.usedRetries),
@@ -124,11 +130,37 @@ class DroneDetailViewModel @AssistedInject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), DroneDetailUiState.Loading)
 
     init {
-
         viewModelScope.launch {
             repo.awaitInitialized()
             if (repo.drone(droneId) != null) loadWeather(forceNetwork = false)
         }
+        viewModelScope.launch {
+            repo.missionEvents.collect { events ->
+                val droneName = repo.drone(droneId)?.name ?: return@collect
+                val relevant = events.filter { event ->
+                    when (event) {
+                        is MissionEvent.Completed -> event.droneName == droneName
+                        is MissionEvent.Storm -> event.droneName == droneName
+                    }
+                }
+                if (relevant.isNotEmpty()) {
+                    missionText(relevant)?.let { messageChannel.send(UiMessage(it, long = true)) }
+                }
+            }
+        }
+    }
+
+    private fun missionText(events: List<MissionEvent>): String? {
+        val completed = events.filterIsInstance<MissionEvent.Completed>()
+        val storms = events.filterIsInstance<MissionEvent.Storm>()
+        val lines = mutableListOf<String>()
+        for (comp in completed) {
+            lines += "Миссия «${comp.droneName}» завершена! Награда +${comp.reward}⚡, данные +${comp.cargoGain}%."
+        }
+        for (storm in storms) {
+            lines += DroneGameEngine.formatStormNotice(storm.droneName)
+        }
+        return lines.takeIf { it.isNotEmpty() }?.joinToString("\n")
     }
 
     fun onRefreshWeather() {
