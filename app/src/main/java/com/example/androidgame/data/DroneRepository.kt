@@ -173,7 +173,9 @@ class DroneRepository @Inject constructor(
     private suspend fun write(action: suspend () -> ActionOutcome): ActionOutcome {
         return writeMutex.withLock {
             try {
-                db.withWriteTransaction<ActionOutcome> { action() }
+                val result = db.withWriteTransaction<ActionOutcome> { action() }
+                db.invalidationTracker.refreshAsync()
+                result
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
