@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.androidgame.data.ActionOutcome
+import com.example.androidgame.data.CachedWeather
 import com.example.androidgame.data.DroneRepository
 import com.example.androidgame.data.SYNC_LOG_TAG
 import com.example.androidgame.data.WeatherRepository
@@ -26,9 +27,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -92,23 +95,31 @@ class DroneDetailViewModel @AssistedInject constructor(
         )
     }
 
-    val uiState: StateFlow<DroneDetailUiState> = droneFlow.flatMapLatest { drone ->
+    private val cityFlow: Flow<String?> = droneFlow
+        .map { drone -> drone?.let { baseFor(it.baseCity).city } }
+        .distinctUntilChanged()
+
+    private val cachedFlow: Flow<CachedWeather?> = cityFlow
+        .flatMapLatest { city ->
+            if (city == null) flowOf(null)
+            else weatherRepo.observeCached(city)
+        }
+
+    val uiState: StateFlow<DroneDetailUiState> = combine(
+        droneFlow,
+        cachedFlow,
+        fetch,
+        networkFlow,
+        repo.summary.filterNotNull(),
+    ) { drone, cached, fetchState, net, summary ->
         if (drone == null) {
-            flowOf(DroneDetailUiState.NotFound)
+            DroneDetailUiState.NotFound
         } else {
-            val city = baseFor(drone.baseCity).city
-            combine(
-                weatherRepo.observeCached(city),
-                fetch,
-                networkFlow,
-                repo.summary.filterNotNull(),
-            ) { cached, fetchState, net, summary ->
-                DroneDetailUiState.Content(
-                    drone = drone,
-                    weatherState = buildWeatherState(drone, cached, fetchState, net.isOnline, net.usedRetries),
-                    summary = summary,
-                )
-            }
+            DroneDetailUiState.Content(
+                drone = drone,
+                weatherState = buildWeatherState(drone, cached, fetchState, net.isOnline, net.usedRetries),
+                summary = summary,
+            )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), DroneDetailUiState.Loading)
 

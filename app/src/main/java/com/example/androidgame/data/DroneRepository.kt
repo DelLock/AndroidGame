@@ -97,7 +97,7 @@ class DroneRepository @Inject constructor(
         scope.launch {
             awaitInitialized()
             while (isActive) {
-                delay(300)
+                delay(1000)
                 try {
                     db.invalidationTracker.refreshAsync()
                 } catch (e: CancellationException) {

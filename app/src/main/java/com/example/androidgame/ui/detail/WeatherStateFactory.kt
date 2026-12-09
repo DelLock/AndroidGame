@@ -13,7 +13,7 @@ const val MAX_MANUAL_RETRIES = 3
 sealed interface FetchState {
     data class Loading(val forced: Boolean) : FetchState
     data object Succeeded : FetchState
-    data class Failed(val failure: FetchFailure) : FetchState
+    data class Failed(val failure: FetchFailure, val timestamp: Long = System.currentTimeMillis()) : FetchState
 }
 
 fun buildWeatherState(
@@ -41,8 +41,9 @@ private fun rawWeatherState(
         }
     }
     val base = baseFor(drone.baseCity)
+    val isFailedStale = fetch is FetchState.Failed && cached.timestamp > fetch.timestamp
     return when {
-        fetch is FetchState.Failed -> cachedState(drone, base, cached, fetch.failure.notePrefix, fetch.failure.canRetry)
+        fetch is FetchState.Failed && !isFailedStale -> cachedState(drone, base, cached, fetch.failure.notePrefix, fetch.failure.canRetry)
         !isOnline -> cachedState(drone, base, cached, "Нет сети.", canRetry = true)
         else -> WeatherState.Loaded(onlineTelemetry(drone, base, cached))
     }
