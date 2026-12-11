@@ -227,9 +227,8 @@ class DroneRepository @Inject constructor(
     suspend fun restoreDrone(drone: Drone): ActionOutcome = write {
         val existingNames = droneDao.all().map { it.name.lowercase() }.toSet()
         val finalName = generateUniqueCopyName(drone.name, existingNames)
-        droneDao.insert(
+        droneDao.save(
             drone.copy(
-                id = 0,
                 name = finalName,
                 activeMissionDuration = 0,
                 activeMissionRemaining = 0,

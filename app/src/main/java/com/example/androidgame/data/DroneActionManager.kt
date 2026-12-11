@@ -1,5 +1,6 @@
 ﻿package com.example.androidgame.data
 
+import androidx.room3.withWriteTransaction
 import com.example.androidgame.data.local.DroneDatabase
 import com.example.androidgame.data.local.toDomain
 import com.example.androidgame.data.local.toEntity
@@ -19,9 +20,9 @@ class DroneActionManager @Inject constructor(
     private val droneDao = db.droneDao()
     private val playerDao = db.playerDao()
 
-    suspend fun collectData(id: Int, isWindy: Boolean = false): ActionOutcome {
-        val current = droneDao.byId(id)?.toDomain() ?: return ActionOutcome.Rejected(NOT_FOUND)
-        if (!current.canCollectData) return ActionOutcome.Rejected(collectRefusal(current))
+    suspend fun collectData(id: Int, isWindy: Boolean = false): ActionOutcome = db.withWriteTransaction {
+        val current = droneDao.byId(id)?.toDomain() ?: return@withWriteTransaction ActionOutcome.Rejected(NOT_FOUND)
+        if (!current.canCollectData) return@withWriteTransaction ActionOutcome.Rejected(collectRefusal(current))
         val cost = if (isWindy) WINDY_COLLECT_COST else NORMAL_COLLECT_COST
         val updated = current.copy(
             battery = (current.battery - cost).coerceAtLeast(0),
@@ -29,7 +30,7 @@ class DroneActionManager @Inject constructor(
             temperature = (current.temperature + current.heatRate).coerceAtMost(100),
         )
         droneDao.save(updated.toEntity())
-        return ActionOutcome.Done("Собрано данных: +${updated.cargo - current.cargo}%, заряд −$cost%")
+        ActionOutcome.Done("Собрано данных: +${updated.cargo - current.cargo}%, заряд −$cost%")
     }
 
     private fun collectRefusal(drone: Drone): String = when {
@@ -39,32 +40,32 @@ class DroneActionManager @Inject constructor(
         else -> "Хранилище переполнено"
     }
 
-    suspend fun transmitData(id: Int): ActionOutcome {
-        val current = droneDao.byId(id)?.toDomain() ?: return ActionOutcome.Rejected(NOT_FOUND)
-        if (!current.canTransmitData) return ActionOutcome.Rejected("Передача сейчас недоступна")
+    suspend fun transmitData(id: Int): ActionOutcome = db.withWriteTransaction {
+        val current = droneDao.byId(id)?.toDomain() ?: return@withWriteTransaction ActionOutcome.Rejected(NOT_FOUND)
+        if (!current.canTransmitData) return@withWriteTransaction ActionOutcome.Rejected("Передача сейчас недоступна")
         val reward = current.cargo / 2
-        if (reward <= 0) return ActionOutcome.Rejected("Мало данных для передачи")
+        if (reward <= 0) return@withWriteTransaction ActionOutcome.Rejected("Мало данных для передачи")
         val updated = current.copy(
             cargo = 0,
             temperature = (current.temperature - 15).coerceAtLeast(20),
         )
         droneDao.save(updated.toEntity())
         playerDao.addCredits(reward)
-        return ActionOutcome.Done("Данные переданы на базу: +$reward⚡")
+        ActionOutcome.Done("Данные переданы на базу: +$reward⚡")
     }
 
-    suspend fun hibernate(id: Int): ActionOutcome {
-        val current = droneDao.byId(id)?.toDomain() ?: return ActionOutcome.Rejected(NOT_FOUND)
-        if (current.status == Drone.Status.ON_MISSION) return ActionOutcome.Rejected("Дрон на миссии")
-        if (!current.canHibernate) return ActionOutcome.Rejected("Дрон уже заряжен и остыл")
+    suspend fun hibernate(id: Int): ActionOutcome = db.withWriteTransaction {
+        val current = droneDao.byId(id)?.toDomain() ?: return@withWriteTransaction ActionOutcome.Rejected(NOT_FOUND)
+        if (current.status == Drone.Status.ON_MISSION) return@withWriteTransaction ActionOutcome.Rejected("Дрон на миссии")
+        if (!current.canHibernate) return@withWriteTransaction ActionOutcome.Rejected("Дрон уже заряжен и остыл")
         droneDao.save(current.copy(battery = current.maxBattery, temperature = 20).toEntity())
-        return ActionOutcome.Done("Дрон заряжен и остыл")
+        ActionOutcome.Done("Дрон заряжен и остыл")
     }
 
-    suspend fun resetDrone(id: Int): ActionOutcome {
-        val current = droneDao.byId(id)?.toDomain() ?: return ActionOutcome.Rejected(NOT_FOUND)
+    suspend fun resetDrone(id: Int): ActionOutcome = db.withWriteTransaction {
+        val current = droneDao.byId(id)?.toDomain() ?: return@withWriteTransaction ActionOutcome.Rejected(NOT_FOUND)
         if (current.status == Drone.Status.ON_MISSION) {
-            return ActionOutcome.Rejected("Нельзя сбросить дрона во время миссии")
+            return@withWriteTransaction ActionOutcome.Rejected("Нельзя сбросить дрона во время миссии")
         }
         val reset = Drone(
             id = current.id,
@@ -73,18 +74,18 @@ class DroneActionManager @Inject constructor(
             isFavorite = current.isFavorite,
         )
         droneDao.save(reset.toEntity())
-        return ActionOutcome.Done("Дрон «${current.name}» сброшен к заводским настройкам")
+        ActionOutcome.Done("Дрон «${current.name}» сброшен к заводским настройкам")
     }
 
-    suspend fun hibernateAll(): ActionOutcome {
+    suspend fun hibernateAll(): ActionOutcome = db.withWriteTransaction {
         val all = droneDao.all().map { it.toDomain() }
         val updated = all.filter { it.canHibernate }.map { it.copy(battery = it.maxBattery, temperature = 20) }
-        if (updated.isEmpty()) return ActionOutcome.Rejected("Все дроны уже заряжены")
+        if (updated.isEmpty()) return@withWriteTransaction ActionOutcome.Rejected("Все дроны уже заряжены")
         droneDao.saveAll(updated.map { it.toEntity() })
-        return ActionOutcome.Done("Заряжено дронов: ${updated.size}")
+        ActionOutcome.Done("Заряжено дронов: ${updated.size}")
     }
 
-    suspend fun transmitAll(): ActionOutcome {
+    suspend fun transmitAll(): ActionOutcome = db.withWriteTransaction {
         val all = droneDao.all().map { it.toDomain() }
         var totalReward = 0
         val updated = mutableListOf<Drone>()
@@ -97,19 +98,19 @@ class DroneActionManager @Inject constructor(
                 }
             }
         }
-        if (updated.isEmpty()) return ActionOutcome.Rejected("Нечего передавать")
+        if (updated.isEmpty()) return@withWriteTransaction ActionOutcome.Rejected("Нечего передавать")
         droneDao.saveAll(updated.map { it.toEntity() })
         playerDao.addCredits(totalReward)
-        return ActionOutcome.Done("Передано данных с дронов: ${updated.size}, награда +$totalReward⚡")
+        ActionOutcome.Done("Передано данных с дронов: ${updated.size}, награда +$totalReward⚡")
     }
 
-    suspend fun startMission(id: Int, durationSeconds: Int, isStorm: Boolean): ActionOutcome {
-        val current = droneDao.byId(id)?.toDomain() ?: return ActionOutcome.Rejected(NOT_FOUND)
+    suspend fun startMission(id: Int, durationSeconds: Int, isStorm: Boolean): ActionOutcome = db.withWriteTransaction {
+        val current = droneDao.byId(id)?.toDomain() ?: return@withWriteTransaction ActionOutcome.Rejected(NOT_FOUND)
         val money = playerDao.credits() ?: 0
         val cost = current.missionLaunchCost(durationSeconds)
         val batteryCost = DroneGameEngine.batteryCostForMission(durationSeconds)
         if (!current.canStartMission(durationSeconds, money)) {
-            return ActionOutcome.Rejected(
+            return@withWriteTransaction ActionOutcome.Rejected(
                 when {
                     current.status == Drone.Status.ON_MISSION -> "Дрон уже на миссии"
                     current.status == Drone.Status.OVERHEATED -> "Дрон перегрет, вылет невозможен"
@@ -127,7 +128,7 @@ class DroneActionManager @Inject constructor(
                 missionIsStormy = isStorm,
             ).toEntity(),
         )
-        return ActionOutcome.Done("Вылет начался: $durationSeconds с, −$cost⚡")
+        ActionOutcome.Done("Вылет начался: $durationSeconds с, −$cost⚡")
     }
 
     suspend fun upgradeBattery(id: Int): ActionOutcome = upgrade(id) { current ->
@@ -155,17 +156,17 @@ class DroneActionManager @Inject constructor(
         }
     }
 
-    private suspend fun upgrade(id: Int, change: (Drone) -> Pair<Drone, String>?): ActionOutcome {
-        val current = droneDao.byId(id)?.toDomain() ?: return ActionOutcome.Rejected(NOT_FOUND)
+    private suspend fun upgrade(id: Int, change: (Drone) -> Pair<Drone, String>?): ActionOutcome = db.withWriteTransaction {
+        val current = droneDao.byId(id)?.toDomain() ?: return@withWriteTransaction ActionOutcome.Rejected(NOT_FOUND)
         if (current.status == Drone.Status.ON_MISSION) {
-            return ActionOutcome.Rejected("Нельзя улучшать дрона во время миссии")
+            return@withWriteTransaction ActionOutcome.Rejected("Нельзя улучшать дрона во время миссии")
         }
         val cost = current.upgradeCost
         val money = playerDao.credits() ?: 0
-        if (money < cost) return ActionOutcome.Rejected("Не хватает кредитов: нужно $cost⚡")
-        val (updated, text) = change(current) ?: return ActionOutcome.Rejected("Это улучшение уже на максимуме")
+        if (money < cost) return@withWriteTransaction ActionOutcome.Rejected("Не хватает кредитов: нужно $cost⚡")
+        val (updated, text) = change(current) ?: return@withWriteTransaction ActionOutcome.Rejected("Это улучшение уже на максимуме")
         playerDao.addCredits(-cost)
         droneDao.save(updated.toEntity())
-        return ActionOutcome.Done("$text, −$cost⚡")
+        ActionOutcome.Done("$text, −$cost⚡")
     }
 }
